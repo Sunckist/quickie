@@ -1,13 +1,19 @@
 import AppKit
+import Carbon.HIToolbox
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let permissionMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var permissionTimer: Timer?
+    private let overlay = OverlayController()
+    private var hotKey: HotKey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setUpStatusItem()
+        hotKey = HotKey(keyCode: kVK_F11, modifiers: cmdKey) { [weak self] time in
+            self?.overlay.toggle(triggeredAt: time)
+        }
 
         if AccessibilityPermission.isGranted(prompt: true) {
             onPermissionGranted()
