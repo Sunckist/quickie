@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let overlay = OverlayController()
     private var hotKey: HotKey?
     private let activator = AccessibilityActivator()
+    private lazy var focusObserver = FocusObserver { [weak self] app in
+        self?.overlay.prewarm(app: app)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setUpStatusItem()
@@ -54,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissionTimer = nil
         AX.setGlobalMessagingTimeout()
         activator.start()
+        focusObserver.start()
         updatePermissionMenuItem(granted: true)
         Log.app.notice("Accessibility permission granted")
     }

@@ -23,6 +23,7 @@ final class OverlayController {
 
     private let panel = OverlayPanel()
     private let queue = DispatchQueue(label: "quickie.collect", qos: .userInteractive)
+    private let prewarmQueue = DispatchQueue(label: "quickie.prewarm", qos: .utility)
     private let labelStore = LabelStore()
     /// The last hints of each window, shown while the window is walked again.
     private var cache: [AXRef: CachedHints] = [:]
@@ -123,9 +124,44 @@ final class OverlayController {
             """)
     }
 
-    private func onCollected(_ result: CollectResult, app: NSRunningApplication, window: (window: AXRef, frame: CGRect)?,
-                             geometry: ScreenGeometry, triggeredAt: EventTime) {
-        let origin = panel.frame.origin
+    /// Walks the focused window of `app` in the background, so its labels are ready when the hotkey
+    /// is pressed: the first activation in a window then shows them at once too. Skipped when the
+    /// window's hints are cached and it has not moved. Runs on its own queue, so it never holds up
+    /// showing the overlay; the target app still answers both one request at a time.
+    func prewarm(app: NSRunningApplication) {
+        let pid = app.processIdentifier
+        guard pid != ProcessInfo.processInfo.processIdentifier, !panel.isVisible else { return }
+        let geometry = ScreenGeometry.current()
+
+        prewarmQueue.async {
+            guard let focused = AX.focusedWindow(pid: pid),
+                  let screen = geometry.screen(containing: focused.frame) else { return }
+            let isCached = DispatchQueue.main.sync {
+                MainActor.assumeIsolated { self.cache[focused.window]?.windowFrame == focused.frame }
+            }
+            guard !isCached else { return }
+
+            let result = ElementCollector().collect(
+                window: focused.window, windowArea: focused.frame.intersection(screen.axFrame),
+                pid: pid, screenArea: screen.axFrame
+            )
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    // The panel goes to the window's screen, so its origin will be the screen's.
+                    _ = self.cacheHints(for: result, app: app, window: focused, geometry: geometry,
+                                        panelOrigin: screen.cocoaFrame.origin)
+                    Log.perf.info("""
+                        prewarmed \(app.bundleIdentifier ?? "?", privacy: .public): \(result.targets.count) targets \
+                        in \(result.milliseconds, format: .fixed(precision: 1)) ms
+                        """)
+                }
+            }
+        }
+    }
+
+    /// Labels the result's targets and caches them for the window, relative to a panel at `panelOrigin`.
+    private func cacheHints(for result: CollectResult, app: NSRunningApplication, window: (window: AXRef, frame: CGRect)?,
+                            geometry: ScreenGeometry, panelOrigin origin: CGPoint) -> [Hint] {
         let hints = HintBuilder.hints(
             for: result.targets,
             labels: { labelStore.labels(for: $0, app: Self.storeName(app)) },
@@ -137,6 +173,12 @@ final class OverlayController {
             }
             cache[window.window] = CachedHints(windowFrame: window.frame, panelOrigin: origin, hints: hints)
         }
+        return hints
+    }
+
+    private func onCollected(_ result: CollectResult, app: NSRunningApplication, window: (window: AXRef, frame: CGRect)?,
+                             geometry: ScreenGeometry, triggeredAt: EventTime) {
+        let hints = cacheHints(for: result, app: app, window: window, geometry: geometry, panelOrigin: panel.frame.origin)
 
         Log.perf.info("""
             \(app.bundleIdentifier ?? "?", privacy: .public): \(result.targets.count) targets, \
