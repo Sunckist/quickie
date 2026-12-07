@@ -151,7 +151,8 @@ final class ElementCollector {
             }
         }
 
-        if hasFrame && isClickable(element, role: role, clickableDescendants: result.found) {
+        // Java reports components it does not show at the screen origin; nothing real sits exactly there.
+        if hasFrame && frame.origin != .zero && isClickable(element, role: role, clickableDescendants: result.found) {
             let visible = frame.intersection(clip)
             targets.append(HintTarget(
                 element: AXRef(element: element), role: role, frame: visible, key: key,
