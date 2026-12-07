@@ -48,8 +48,8 @@ final class ElementCollector {
         kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute,
         kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute,
     ]
-    /// Java's tool window tabs, as in IntelliJ, are static text without actions; only having
-    /// AXSelected tells them from plain text. Java's text fields say whether they are editable in
+    /// Java's tool window tabs, as in IntelliJ, are static text without actions; having AXSelected
+    /// and no children tells them from plain text, see isClickable. Java's text fields say whether they are editable in
     /// AXEdited.
     private static let walkAttributeNames = attributeNames + [kAXSelectedAttribute, "AXEdited"]
     private static let webAttributeNames = attributeNames + [kAXURLAttribute, "AXDOMIdentifier"]
@@ -263,7 +263,15 @@ final class ElementCollector {
         _ element: AXUIElement, role: String, selectable: Bool, edited: Bool?, clickableDescendants: Int
     ) -> Bool {
         if Roles.textInputs.contains(role) { return edited ?? isEditable(element) }
-        if role == kAXStaticTextRole && selectable { return true }
+        // Selectable text in IntelliJ, such as a branch name in the Git log, also has AXSelected, but
+        // has children where tabs have none.
+        if role == kAXStaticTextRole && selectable {
+            requests += 1
+            // An error, as for an element without the attribute, leaves the count at 0.
+            var count: CFIndex = 0
+            _ = AXUIElementGetAttributeValueCount(element, kAXChildrenAttribute as CFString, &count)
+            return count == 0
+        }
         if Roles.clickable.contains(role) { return true }
         if Roles.notClickable.contains(role) { return false }
         // Table rows rarely list actions but select on click; label them unless their cells have targets.
