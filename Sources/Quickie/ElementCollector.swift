@@ -416,8 +416,9 @@ private enum Roles {
         "AXBusyIndicator", "AXLevelIndicator",
     ]
 
-    /// Roles that hide what lies outside their frame.
-    static let clipping: Set<String> = ["AXWindow", "AXScrollArea", "AXWebArea"]
+    /// Roles that hide what lies outside their frame. Java tab groups, as IntelliJ's editor, keep
+    /// tabs that do not fit outside their frame, under the tool windows beside them.
+    static let clipping: Set<String> = ["AXWindow", "AXScrollArea", "AXWebArea", "AXTabGroup"]
 
     /// Roles whose rows can number in the thousands: fetch only the visible ones.
     static let withVisibleRows: Set<String> = ["AXTable", "AXOutline"]
