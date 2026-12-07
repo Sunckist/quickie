@@ -48,6 +48,9 @@ final class ElementCollector {
         kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute,
         kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute,
     ]
+    /// Java's tool window tabs, as in IntelliJ, are static text without actions; only having
+    /// AXSelected tells them from plain text.
+    private static let walkAttributeNames = attributeNames + [kAXSelectedAttribute]
     private static let webAttributeNames = attributeNames + [kAXURLAttribute, "AXDOMIdentifier"]
     private static let maxNameLength = 40
     private static let maxDepth = 128
@@ -99,7 +102,7 @@ final class ElementCollector {
     ) -> Visit {
         guard depth < Self.maxDepth else { return Visit() }
 
-        let values = AX.attributes(element, Self.attributeNames)
+        let values = AX.attributes(element, Self.walkAttributeNames)
         requests += 1
         visited += 1
         guard let role = values[0] as? String else { return Visit() }
@@ -147,7 +150,7 @@ final class ElementCollector {
         }
 
         // Java reports components it does not show at the screen origin; nothing real sits exactly there.
-        if hasFrame && frame.origin != .zero && isClickable(element, role: role, clickableDescendants: result.found) {
+        if hasFrame && frame.origin != .zero && isClickable(element, role: role, selectable: values[8] != nil, clickableDescendants: result.found) {
             let visible = frame.intersection(clip)
             targets.append(HintTarget(
                 element: AXRef(element: element), role: role, frame: visible, key: key,
@@ -251,8 +254,9 @@ final class ElementCollector {
         return ""
     }
 
-    private func isClickable(_ element: AXUIElement, role: String, clickableDescendants: Int) -> Bool {
+    private func isClickable(_ element: AXUIElement, role: String, selectable: Bool, clickableDescendants: Int) -> Bool {
         if Roles.textInputs.contains(role) { return isEditable(element) }
+        if role == kAXStaticTextRole && selectable { return true }
         if Roles.clickable.contains(role) { return true }
         if Roles.notClickable.contains(role) { return false }
         // Table rows rarely list actions but select on click; label them unless their cells have targets.
