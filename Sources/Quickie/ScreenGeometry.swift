@@ -14,12 +14,16 @@ struct ScreenGeometry: Sendable {
 
     @MainActor
     static func current() -> ScreenGeometry {
-        let frames = NSScreen.screens.map(\.frame)
-        let primaryHeight = frames.first?.height ?? 0
-        let screens = frames.enumerated().map { index, frame in
-            Screen(index: index, cocoaFrame: frame, axFrame: axRect(frame, primaryHeight: primaryHeight))
+        ScreenGeometry(cocoaFrames: NSScreen.screens.map(\.frame))
+    }
+
+    /// `cocoaFrames` are the screens' frames in AppKit coordinates, the primary screen first.
+    init(cocoaFrames: [CGRect]) {
+        let primaryHeight = cocoaFrames.first?.height ?? 0
+        screens = cocoaFrames.enumerated().map { index, frame in
+            Screen(index: index, cocoaFrame: frame, axFrame: Self.axRect(frame, primaryHeight: primaryHeight))
         }
-        return ScreenGeometry(screens: screens, primaryHeight: primaryHeight)
+        self.primaryHeight = primaryHeight
     }
 
     /// The screen that shows most of `axRect`, if any.

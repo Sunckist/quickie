@@ -71,7 +71,7 @@ final class ElementCollector {
         // The app answers requests one at a time, so the menu bar is not walked in parallel:
         // that would not finish sooner.
         collectMenuBar(pid: pid, clip: screenArea)
-        numberNamedTargets()
+        targets = Self.numberingNamed(targets)
 
         let elapsed = ContinuousClock.now - start
         let milliseconds = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000
@@ -108,7 +108,7 @@ final class ElementCollector {
         let path = "\(parentPath)/\(pathStep)"
         // Named elements are keyed by role, name and depth, so they keep their label when the window's
         // layout changes around them, as when IntelliJ opens a tool window. Equal ones are numbered
-        // after the walk, see numberNamedTargets. Unnamed elements fall back to their path.
+        // after the walk, see numberingNamed. Unnamed elements fall back to their path.
         let name = Self.name(values[4], values[5], values[6], values[7])
         let key = name.isEmpty
             ? "\(parentPath)/" + Self.step("\(role)=", counts: &siblingCounts)
@@ -170,20 +170,22 @@ final class ElementCollector {
         return !AX.actionNames(element).isEmpty
     }
 
-    private static let namedPrefix = "named/"
+    static let namedPrefix = "named/"
 
     /// Appends an index to the keys of named targets with equal keys, in reading order (top to bottom,
     /// then left to right) rather than walk order. Elements that come and go, such as the Project tab
     /// of the tool window IntelliJ opens right of its Project button, then only shift the index of
     /// equal names below or right of them. Only targets count, not every element with the name.
-    private func numberNamedTargets() {
+    static func numberingNamed(_ targets: [HintTarget]) -> [HintTarget] {
+        var targets = targets
         let named = targets.indices
-            .filter { targets[$0].key.hasPrefix(Self.namedPrefix) }
-            .sorted { Self.readsBefore(targets[$0].frame, targets[$1].frame) }
+            .filter { targets[$0].key.hasPrefix(namedPrefix) }
+            .sorted { readsBefore(targets[$0].frame, targets[$1].frame) }
         var counts: [String: Int] = [:]
         for index in named {
-            targets[index].key = Self.step(targets[index].key, counts: &counts)
+            targets[index].key = step(targets[index].key, counts: &counts)
         }
+        return targets
     }
 
     /// Reading order; frames within a few points of the same top count as one row.

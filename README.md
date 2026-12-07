@@ -14,6 +14,15 @@ open build/Quickie.app
 Quickie needs Accessibility access (System Settings → Privacy & Security → Accessibility).
 Signing with the same certificate keeps that permission across rebuilds.
 
+## Test
+
+```sh
+scripts/test.sh
+```
+
+Compiles the app's sources with `Tests/` into `build/QuickieTests` and runs it. The tests use their
+own small runner, since XCTest needs a full Xcode.
+
 ## Measure
 
 ```sh
