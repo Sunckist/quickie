@@ -21,8 +21,9 @@ case "$config" in
 esac
 
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/Info.plist "$app/Contents/Info.plist"
+cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 
 # Build number from the commit count, shown in About Quickie.
 build_number=$(git rev-list --count HEAD 2>/dev/null || echo 0)
