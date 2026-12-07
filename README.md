@@ -22,4 +22,10 @@ build/Quickie.app/Contents/MacOS/Quickie --bench com.apple.finder 10
 ```
 
 `--bench` walks the focused window of a running app and prints the time of each walk.
-The terminal running it needs Accessibility access.
+
+```sh
+scripts/inspect.sh com.jetbrains.intellij SR
+```
+
+`inspect.sh` prints the attributes and actions of the element behind a label, to see why it is labeled.
+Both need Accessibility access for the terminal running them.
