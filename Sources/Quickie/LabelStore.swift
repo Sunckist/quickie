@@ -84,7 +84,13 @@ final class LabelStore {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                try encoder.encode(table).write(to: url, options: .atomic)
+                // Written next to the table and renamed over it, so a reader never sees half a file.
+                // Unlike .atomic, this needs no access to the system's item replacement folder.
+                let temporary = url.appendingPathExtension("tmp")
+                try encoder.encode(table).write(to: temporary)
+                guard rename(temporary.path, url.path) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
             } catch {
                 Log.app.error("could not save label table \(url.path, privacy: .public): \(error)")
             }
