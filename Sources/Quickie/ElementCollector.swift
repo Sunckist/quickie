@@ -8,7 +8,7 @@ struct HintTarget: Sendable {
     let frame: CGRect
     /// Identifies the element across activations, for stable labels. Built from the element's
     /// place in the window, see ElementCollector.
-    let key: String
+    var key: String
     /// For wide elements, such as list rows and sidebar links, the visible part of their first text,
     /// so the label can sit under the text instead of in the middle of the row.
     var textFrame: CGRect? = nil
@@ -34,9 +34,9 @@ struct CollectResult: Sendable {
 /// - elements outside the visible area are skipped along with their subtrees.
 ///
 /// Each target gets a key that stays the same as long as the element does. A named element (by
-/// identifier, title, description or help) is keyed by role, name and depth, with an index for equal ones,
-/// so it keeps its label when the window's layout changes around it. An unnamed element is keyed by its
-/// path from the window, where each step holds only role, identifier and index among siblings with the
+/// identifier, title, description or help) is keyed by role, name and depth, with an index for equal
+/// targets, so it keeps its label when the window's layout changes around it. An unnamed element is
+/// keyed by its path from the window, where each step holds only role, identifier and index among siblings with the
 /// same role and identifier: the titles of containers name the document or view (the window, a web
 /// area, Slack's channel) and would change every label with it. Web elements are keyed by DOM id, URL
 /// or name, since the search-predicate request returns them without a path.
@@ -53,8 +53,6 @@ final class ElementCollector {
     private static let maxDepth = 128
 
     private var targets: [HintTarget] = []
-    /// Named elements visited so far per role and name, for the index in their keys.
-    private var namedCounts: [String: Int] = [:]
     private var visited = 0
     private var requests = 0
 
@@ -63,7 +61,6 @@ final class ElementCollector {
     func collect(window: AXRef?, windowArea: CGRect, pid: pid_t, screenArea: CGRect) -> CollectResult {
         let start = ContinuousClock.now
         targets = []
-        namedCounts = [:]
         visited = 0
         requests = 0
 
@@ -74,6 +71,7 @@ final class ElementCollector {
         // The app answers requests one at a time, so the menu bar is not walked in parallel:
         // that would not finish sooner.
         collectMenuBar(pid: pid, clip: screenArea)
+        numberNamedTargets()
 
         let elapsed = ContinuousClock.now - start
         let milliseconds = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000
@@ -109,14 +107,12 @@ final class ElementCollector {
         let pathStep = Self.step("\(role):\(Self.name(values[4], values[1]))", counts: &siblingCounts)
         let path = "\(parentPath)/\(pathStep)"
         // Named elements are keyed by role, name and depth, so they keep their label when the window's
-        // layout changes around them, as when IntelliJ opens a tool window. The depth tells apart equal
-        // names in different places, such as IntelliJ's Project button and the Project tab of the tool
-        // window it opens; the index separates the rest, in walk order. Unnamed elements fall back to
-        // their path.
+        // layout changes around them, as when IntelliJ opens a tool window. Equal ones are numbered
+        // after the walk, see numberNamedTargets. Unnamed elements fall back to their path.
         let name = Self.name(values[4], values[5], values[6], values[7])
         let key = name.isEmpty
             ? "\(parentPath)/" + Self.step("\(role)=", counts: &siblingCounts)
-            : "named/" + Self.step("\(role)=\(name)@\(depth)", counts: &namedCounts)
+            : "\(Self.namedPrefix)\(role)=\(name)@\(depth)"
 
         let frame: CGRect = {
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { return .null }
@@ -172,6 +168,18 @@ final class ElementCollector {
     private func isEditable(_ element: AXUIElement) -> Bool {
         requests += 1
         return !AX.actionNames(element).isEmpty
+    }
+
+    private static let namedPrefix = "named/"
+
+    /// Appends an index to the keys of named targets with equal keys, in walk order. Only targets
+    /// count: IntelliJ keeps hidden copies of its tool window buttons, which would shift the index of
+    /// the visible one if every element with the name were counted.
+    private func numberNamedTargets() {
+        var counts: [String: Int] = [:]
+        for index in targets.indices where targets[index].key.hasPrefix(Self.namedPrefix) {
+            targets[index].key = Self.step(targets[index].key, counts: &counts)
+        }
     }
 
     private static func isWide(_ frame: CGRect) -> Bool {
