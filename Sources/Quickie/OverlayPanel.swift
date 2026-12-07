@@ -44,7 +44,7 @@ final class OverlayView: NSView {
     private(set) var hints: [Hint] = []
     private var typed = ""
 
-    private static let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    private static let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
     /// Extra space between letters, in points.
     private static let kern: CGFloat = 0.6
     private static let textColor = NSColor.black
