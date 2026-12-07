@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setUpStatusItem()
-        hotKey = HotKey(keyCode: kVK_F11, modifiers: cmdKey) { [weak self] time in
+        hotKey = HotKey(keyCode: kVK_F12, modifiers: cmdKey) { [weak self] time in
             self?.overlay.toggle(triggeredAt: time)
         }
 
