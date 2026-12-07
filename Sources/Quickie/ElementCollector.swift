@@ -49,7 +49,7 @@ final class ElementCollector {
         kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute,
     ]
     /// Java's tool window tabs, as in IntelliJ, are static text without actions; having AXSelected
-    /// and no children tells them from plain text, see isClickable. Java's text fields say whether they are editable in
+    /// and no children tells them from plain text, see isClickable. Only Java's text fields have
     /// AXEdited.
     private static let walkAttributeNames = attributeNames + [kAXSelectedAttribute, "AXEdited"]
     private static let webAttributeNames = attributeNames + [kAXURLAttribute, "AXDOMIdentifier"]
@@ -185,12 +185,19 @@ final class ElementCollector {
 
     /// Read-only text fields, which Java apps such as IntelliJ use for selectable labels, are not
     /// worth a label; native apps report such labels as static text. Java reports their value as
-    /// settable all the same, and gives them no actions, but says in AXEdited that they are not
-    /// editable. Other apps' editable fields have at least AXShowMenu for their cut, copy and paste
-    /// menu.
+    /// settable all the same, and gives them no actions; isClickable tells Java's apart. Other apps'
+    /// editable fields have at least AXShowMenu for their cut, copy and paste menu.
     private func isEditable(_ element: AXUIElement) -> Bool {
         requests += 1
         return !AX.actionNames(element).isEmpty
+    }
+
+    private func hasChildren(_ element: AXUIElement) -> Bool {
+        requests += 1
+        // An error, as for an element without the attribute, leaves the count at 0.
+        var count: CFIndex = 0
+        _ = AXUIElementGetAttributeValueCount(element, kAXChildrenAttribute as CFString, &count)
+        return count > 0
     }
 
     static let namedPrefix = "named/"
@@ -262,16 +269,14 @@ final class ElementCollector {
     private func isClickable(
         _ element: AXUIElement, role: String, selectable: Bool, edited: Bool?, clickableDescendants: Int
     ) -> Bool {
-        if Roles.textInputs.contains(role) { return edited ?? isEditable(element) }
+        if Roles.textInputs.contains(role) {
+            // Java says every text field is edited, read-only HTML panes too, but those have children.
+            guard let edited else { return isEditable(element) }
+            return edited && !hasChildren(element)
+        }
         // Selectable text in IntelliJ, such as a branch name in the Git log, also has AXSelected, but
         // has children where tabs have none.
-        if role == kAXStaticTextRole && selectable {
-            requests += 1
-            // An error, as for an element without the attribute, leaves the count at 0.
-            var count: CFIndex = 0
-            _ = AXUIElementGetAttributeValueCount(element, kAXChildrenAttribute as CFString, &count)
-            return count == 0
-        }
+        if role == kAXStaticTextRole && selectable { return !hasChildren(element) }
         if Roles.clickable.contains(role) { return true }
         if Roles.notClickable.contains(role) { return false }
         // Table rows rarely list actions but select on click; label them unless their cells have targets.
