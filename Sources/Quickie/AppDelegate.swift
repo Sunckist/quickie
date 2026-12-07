@@ -1,6 +1,5 @@
 import AppKit
 import Carbon.HIToolbox
-import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -8,7 +7,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shown only while Quickie waits for Accessibility access.
     private let permissionMenuItem = NSMenuItem(title: "Grant Accessibility Access…", action: nil, keyEquivalent: "")
     private let permissionSeparator = NSMenuItem.separator()
-    private let launchAtLoginMenuItem = NSMenuItem(title: "Launch at Login", action: nil, keyEquivalent: "")
     private var permissionTimer: Timer?
     private let overlay = OverlayController()
     private var hotKey: HotKey?
@@ -76,10 +74,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
-        launchAtLoginMenuItem.target = self
-        launchAtLoginMenuItem.action = #selector(toggleLaunchAtLogin)
-        menu.addItem(launchAtLoginMenuItem)
-        updateLaunchAtLoginMenuItem()
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Quickie", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
@@ -110,30 +104,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showSettings() {
         settingsWindow.show()
-    }
-
-    /// Registers or unregisters Quickie as a login item. macOS may ask for approval in System Settings
-    /// > General > Login Items, in which case the status stays "requires approval" until given.
-    @objc private func toggleLaunchAtLogin() {
-        let service = SMAppService.mainApp
-        do {
-            if service.status == .enabled {
-                try service.unregister()
-            } else {
-                try service.register()
-            }
-        } catch {
-            Log.app.error("could not change login item: \(error)")
-        }
-        updateLaunchAtLoginMenuItem()
-    }
-
-    private func updateLaunchAtLoginMenuItem() {
-        let status = SMAppService.mainApp.status
-        launchAtLoginMenuItem.state = status == .enabled ? .on : .off
-        launchAtLoginMenuItem.title = status == .requiresApproval
-            ? "Launch at Login (approve in System Settings)"
-            : "Launch at Login"
     }
 
     /// macOS sends no notification when access is granted, so poll until it is.

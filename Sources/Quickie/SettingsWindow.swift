@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ServiceManagement
 import SwiftUI
 
 /// The settings window: hotkey, label letters and label colors. Changes apply at once.
@@ -32,6 +33,8 @@ final class SettingsWindowController {
 
 @MainActor
 final class SettingsModel: ObservableObject {
+    @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @Published var loginItemNeedsApproval = SMAppService.mainApp.status == .requiresApproval
     @Published var hotKey = Settings.shared.hotKey
     @Published var isRecording = false
     @Published var letters = Settings.shared.labelCharacters
@@ -47,11 +50,38 @@ final class SettingsModel: ObservableObject {
     }
 
     func reload() {
+        reloadLoginItem()
         hotKey = Settings.shared.hotKey
         letters = Settings.shared.labelCharacters
         lettersError = nil
         background = Color(nsColor: Settings.shared.labelBackground)
         text = Color(nsColor: Settings.shared.labelText)
+    }
+
+    /// Registers or unregisters Quickie as a login item. macOS may ask for approval in System Settings
+    /// > General > Login Items, in which case the status stays "requires approval" until given.
+    func setLaunchAtLogin(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            if enabled {
+                try service.register()
+            } else {
+                try service.unregister()
+            }
+        } catch {
+            Log.app.error("could not change login item: \(error)")
+        }
+        reloadLoginItem()
+    }
+
+    private func reloadLoginItem() {
+        let status = SMAppService.mainApp.status
+        launchAtLogin = status == .enabled
+        loginItemNeedsApproval = status == .requiresApproval
+    }
+
+    func openLoginItemsSettings() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 
     var labelCount: Int {
@@ -151,6 +181,19 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("General") {
+                Toggle("Launch at login", isOn: Binding(
+                    get: { model.launchAtLogin },
+                    set: { model.setLaunchAtLogin($0) }))
+                if model.loginItemNeedsApproval {
+                    HStack {
+                        Text("Approve Quickie in Login Items.").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items") { model.openLoginItemsSettings() }
+                    }
+                }
+            }
+
             Section("Hotkey") {
                 HStack {
                     Text(model.isRecording ? "Press the new shortcut…" : model.hotKey.description)
