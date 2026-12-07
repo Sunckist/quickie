@@ -44,17 +44,18 @@ final class OverlayView: NSView {
     private(set) var hints: [Hint] = []
     private var typed = ""
 
-    private static let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .bold)
+    private static let font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
     private static let textColor = NSColor.black
     private static let typedColor = NSColor.black.withAlphaComponent(0.35)
     private static let background = NSColor(calibratedRed: 1, green: 0.85, blue: 0.25, alpha: 1)
     private static let border = NSColor.black.withAlphaComponent(0.4)
-    private static let padding = NSSize(width: 3, height: 1)
+    private static let padding = NSSize(width: 3, height: 2.5)
+    /// Labels are capital letters only, so their height is the cap height, not the full line height.
     private static let labelSize: NSSize = {
         let text = NSAttributedString(string: String(repeating: "W", count: LabelAlphabet.length),
                                       attributes: [.font: font])
-        let size = text.size()
-        return NSSize(width: ceil(size.width) + 2 * padding.width, height: ceil(size.height) + 2 * padding.height)
+        return NSSize(width: ceil(text.size().width) + 2 * padding.width,
+                      height: ceil(font.capHeight + 2 * padding.height))
     }()
 
     override init(frame: NSRect) {
@@ -118,7 +119,9 @@ final class OverlayView: NSView {
                 .font: Self.font, .foregroundColor: Self.textColor,
             ])
             text.addAttribute(.foregroundColor, value: Self.typedColor, range: NSRange(location: 0, length: typed.count))
-            text.draw(at: NSPoint(x: layout.rect.minX + Self.padding.width, y: layout.rect.minY + Self.padding.height))
+            // draw(at:) takes the bottom of the line, below the baseline by the descender.
+            let baseline = layout.rect.midY - Self.font.capHeight / 2
+            text.draw(at: NSPoint(x: layout.rect.minX + Self.padding.width, y: baseline + Self.font.descender))
         }
     }
 
@@ -137,8 +140,10 @@ final class OverlayView: NSView {
         }
     }
 
-    private static let arrowHeight: CGFloat = 4
-    private static let arrowHalfWidth: CGFloat = 4
+    private static let arrowHeight: CGFloat = 3
+    private static let arrowHalfWidth: CGFloat = 3.5
+    /// How far the arrow reaches into the element, so the label sits close to it.
+    private static let arrowOverlap: CGFloat = 1
     private static let cornerRadius: CGFloat = 3
     /// Taller elements, such as text areas, get their label inside near the top edge,
     /// where it stays close to their content.
@@ -161,11 +166,11 @@ final class OverlayView: NSView {
             y = tip.y - arrow - size.height
             pointsUp = true
         } else if frame.minY - arrow - size.height >= bounds.minY {
-            tip = NSPoint(x: frame.midX, y: frame.minY)
+            tip = NSPoint(x: frame.midX, y: frame.minY + Self.arrowOverlap)
             y = tip.y - arrow - size.height
             pointsUp = true
         } else {
-            tip = NSPoint(x: frame.midX, y: frame.maxY)
+            tip = NSPoint(x: frame.midX, y: frame.maxY - Self.arrowOverlap)
             y = tip.y + arrow
             pointsUp = false
         }
