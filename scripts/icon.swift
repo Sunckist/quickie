@@ -67,7 +67,7 @@ func drawLabel() {
     text.draw(at: CGPoint(x: body.midX - width / 2, y: body.midY + font.capHeight / 2 - font.ascender))
 }
 
-func png(pixels: Int) -> Data {
+func bitmap(pixels: Int) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8,
                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                bytesPerRow: 0, bitsPerPixel: 0)!
@@ -81,22 +81,61 @@ func png(pixels: Int) -> Data {
     }
     icon.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
     NSGraphicsContext.restoreGraphicsState()
-    return rep.representation(using: .png, properties: [:])!
+    return rep
 }
 
-/// An .icns file is "icns" and its total length, then entries of a type, their length and PNG data.
-func icns(_ entries: [(type: String, pixels: Int)]) -> Data {
+func png(pixels: Int) -> Data {
+    bitmap(pixels: pixels).representation(using: .png, properties: [:])!
+}
+
+/// The 16 and 32 pixel images in the old raw format, which Finder's title bar and path bar read
+/// (PNG there shows as noise): red, green and blue run-length encoded one after another, and the
+/// alpha channel as a separate mask entry.
+func rawEntries(pixels: Int) -> (rgb: Data, mask: Data) {
+    let rep = bitmap(pixels: pixels)
+    var channels = [[UInt8]](repeating: [], count: 4)
+    for y in 0..<pixels {
+        for x in 0..<pixels {
+            var pixel = [Int](repeating: 0, count: 4)
+            rep.getPixel(&pixel, atX: x, y: y)
+            let alpha = pixel[3]
+            // The bitmap is premultiplied; the raw format is not.
+            for channel in 0..<3 {
+                channels[channel].append(UInt8(alpha == 0 ? 0 : min(255, pixel[channel] * 255 / alpha)))
+            }
+            channels[3].append(UInt8(alpha))
+        }
+    }
+    // Runs of literal bytes only: a count byte n, then n + 1 bytes, at most 128 at a time.
+    var rgb = Data()
+    for channel in channels[0..<3] {
+        var start = 0
+        while start < channel.count {
+            let end = min(start + 128, channel.count)
+            rgb.append(UInt8(end - start - 1))
+            rgb.append(contentsOf: channel[start..<end])
+            start = end
+        }
+    }
+    return (rgb, Data(channels[3]))
+}
+
+/// An .icns file is "icns" and its total length, then entries of a type, their length and data.
+func icns(_ entries: [(type: String, data: Data)]) -> Data {
     func bigEndian(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).bigEndian) { Data($0) } }
     var body = Data()
     for entry in entries {
-        let data = png(pixels: entry.pixels)
-        body += Data(entry.type.utf8) + bigEndian(data.count + 8) + data
+        body += Data(entry.type.utf8) + bigEndian(entry.data.count + 8) + entry.data
     }
     return Data("icns".utf8) + bigEndian(body.count + 8) + body
 }
 
+let small = rawEntries(pixels: 16)
+let medium = rawEntries(pixels: 32)
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
 try icns([
-    ("icp4", 16), ("ic11", 32), ("icp5", 32), ("ic12", 64), ("ic07", 128),
-    ("ic13", 256), ("ic08", 256), ("ic14", 512), ("ic09", 512), ("ic10", 1024),
+    ("is32", small.rgb), ("s8mk", small.mask), ("il32", medium.rgb), ("l8mk", medium.mask),
+    ("ic11", png(pixels: 32)), ("ic12", png(pixels: 64)), ("ic07", png(pixels: 128)),
+    ("ic13", png(pixels: 256)), ("ic08", png(pixels: 256)), ("ic14", png(pixels: 512)),
+    ("ic09", png(pixels: 512)), ("ic10", png(pixels: 1024)),
 ]).write(to: output)
