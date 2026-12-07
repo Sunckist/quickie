@@ -23,6 +23,8 @@ struct Hint {
     let label: String
     /// The visible part of the target in the overlay view's coordinates.
     let viewFrame: CGRect
+    /// The target's text frame (see HintTarget.textFrame) in the overlay view's coordinates.
+    let viewTextFrame: CGRect?
 }
 
 enum HintBuilder {
@@ -43,7 +45,9 @@ enum HintBuilder {
         }
         let assigned = labels(ordered.map(\.key))
         return zip(ordered, assigned).compactMap { target, label in
-            label.map { Hint(target: target, label: $0, viewFrame: toView(target.frame)) }
+            label.map {
+                Hint(target: target, label: $0, viewFrame: toView(target.frame), viewTextFrame: target.textFrame.map(toView))
+            }
         }
     }
 

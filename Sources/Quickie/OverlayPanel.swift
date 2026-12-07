@@ -105,7 +105,8 @@ final class OverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.current?.cgContext.clear(dirtyRect)
         for hint in hints where hint.label.hasPrefix(typed) {
-            let layout = layout(for: hint.viewFrame, size: NSSize(width: Self.labelWidth(hint.label), height: Self.labelHeight))
+            let size = NSSize(width: Self.labelWidth(hint.label), height: Self.labelHeight)
+            let layout = layout(for: hint.viewFrame, centeredOn: hint.viewTextFrame?.midX ?? hint.viewFrame.midX, size: size)
             guard layout.bounds.intersects(dirtyRect) else { continue }
 
             let path = Self.bubble(layout)
@@ -168,11 +169,13 @@ final class OverlayView: NSView {
     /// where it stays close to their content.
     private static let tallElementHeight: CGFloat = 80
 
-    /// Places the label centered below the element, its arrow pointing up at the bottom edge.
-    /// At the bottom of the screen it goes above the element, pointing down.
-    private func layout(for frame: CGRect, size: NSSize) -> LabelLayout {
+    /// Places the label below the element, centered on `centerX` (the element's middle, or its text's
+    /// for wide elements), its arrow pointing up at the bottom edge. At the bottom of the screen it goes
+    /// above the element, pointing down.
+    private func layout(for frame: CGRect, centeredOn centerX: CGFloat, size: NSSize) -> LabelLayout {
         let arrow = Self.arrowHeight
-        var x = frame.midX - size.width / 2
+        let midX = min(max(centerX, frame.minX), frame.maxX)
+        var x = midX - size.width / 2
         // Keep labels of elements at the left or right screen edge on screen.
         x = min(max(x, bounds.minX), bounds.maxX - size.width)
 
@@ -180,15 +183,15 @@ final class OverlayView: NSView {
         let y: CGFloat
         let pointsUp: Bool
         if frame.height > Self.tallElementHeight {
-            tip = NSPoint(x: frame.midX, y: frame.maxY - 2)
+            tip = NSPoint(x: midX, y: frame.maxY - 2)
             y = tip.y - arrow - size.height
             pointsUp = true
         } else if frame.minY - arrow - size.height >= bounds.minY {
-            tip = NSPoint(x: frame.midX, y: frame.minY + Self.arrowOverlap)
+            tip = NSPoint(x: midX, y: frame.minY + Self.arrowOverlap)
             y = tip.y - arrow - size.height
             pointsUp = true
         } else {
-            tip = NSPoint(x: frame.midX, y: frame.maxY - Self.arrowOverlap)
+            tip = NSPoint(x: midX, y: frame.maxY - Self.arrowOverlap)
             y = tip.y + arrow
             pointsUp = false
         }

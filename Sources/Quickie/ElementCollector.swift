@@ -9,6 +9,9 @@ struct HintTarget: Sendable {
     /// Identifies the element across activations, for stable labels. Built from the element's
     /// place in the window, see ElementCollector.
     let key: String
+    /// For wide elements, such as list rows and sidebar links, the visible part of their first text,
+    /// so the label can sit under the text instead of in the middle of the row.
+    var textFrame: CGRect? = nil
 }
 
 struct CollectResult: Sendable {
@@ -74,17 +77,31 @@ final class ElementCollector {
         return CollectResult(targets: targets, visited: visited, requests: requests, milliseconds: milliseconds)
     }
 
-    /// Returns the number of targets found in the subtree of `element`, itself included.
+    private struct Visit {
+        /// Targets in the subtree, the element itself included.
+        var found = 0
+        /// The visible part of the first static text in the subtree, at most maxTextDepth levels down.
+        var textFrame: CGRect?
+        /// The number of levels from the element down to that text.
+        var textLevel = 0
+    }
+
+    /// Levels below an element searched for its text, see HintTarget.textFrame.
+    private static let maxTextDepth = 3
+    /// Elements this much wider than tall get their label under their text.
+    private static let wideAspectRatio: CGFloat = 3
+    private static let minWideWidth: CGFloat = 60
+
     /// `siblingCounts` counts the siblings visited so far per step, for the steps' indexes.
     private func visit(
         _ element: AXUIElement, clip: CGRect, path parentPath: String, siblingCounts: inout [String: Int], depth: Int
-    ) -> Int {
-        guard depth < Self.maxDepth else { return 0 }
+    ) -> Visit {
+        guard depth < Self.maxDepth else { return Visit() }
 
         let values = AX.attributes(element, Self.attributeNames)
         requests += 1
         visited += 1
-        guard let role = values[0] as? String else { return 0 }
+        guard let role = values[0] as? String else { return Visit() }
 
         let pathStep = Self.step("\(role):\(Self.name(values[4], values[1]))", counts: &siblingCounts)
         let path = "\(parentPath)/\(pathStep)"
@@ -98,14 +115,17 @@ final class ElementCollector {
         // Containers sometimes report an empty frame while their children have real ones,
         // so only a non-empty frame outside the visible area prunes the subtree.
         let hasFrame = !frame.isNull && !frame.isEmpty
-        if hasFrame && !frame.intersects(clip) { return 0 }
+        if hasFrame && !frame.intersects(clip) { return Visit() }
 
         if role == "AXWebArea",
            let found = collectWebArea(element, frame: hasFrame ? frame.intersection(clip) : clip, path: path) {
-            return found
+            return Visit(found: found)
         }
 
-        var found = 0
+        var result = Visit()
+        if role == kAXStaticTextRole && hasFrame {
+            result.textFrame = frame.intersection(clip)
+        }
         if !Roles.leaves.contains(role) {
             let childClip = hasFrame && Roles.clipping.contains(role) ? clip.intersection(frame) : clip
             let childAttribute = Roles.withVisibleRows.contains(role) ? kAXVisibleRowsAttribute : kAXChildrenAttribute
@@ -113,15 +133,48 @@ final class ElementCollector {
             requests += 1
             var childCounts: [String: Int] = [:]
             for child in children {
-                found += visit(child, clip: childClip, path: path, siblingCounts: &childCounts, depth: depth + 1)
+                let childVisit = visit(child, clip: childClip, path: path, siblingCounts: &childCounts, depth: depth + 1)
+                result.found += childVisit.found
+                if result.textFrame == nil, let text = childVisit.textFrame, childVisit.textLevel < Self.maxTextDepth {
+                    result.textFrame = text
+                    result.textLevel = childVisit.textLevel + 1
+                }
             }
         }
 
-        if hasFrame && isClickable(element, role: role, clickableDescendants: found) {
-            targets.append(HintTarget(element: AXRef(element: element), role: role, frame: frame.intersection(clip), key: key))
-            found += 1
+        if hasFrame && isClickable(element, role: role, clickableDescendants: result.found) {
+            let visible = frame.intersection(clip)
+            targets.append(HintTarget(
+                element: AXRef(element: element), role: role, frame: visible, key: key,
+                textFrame: Self.isWide(visible) ? result.textFrame : nil
+            ))
+            result.found += 1
         }
-        return found
+        return result
+    }
+
+    private static func isWide(_ frame: CGRect) -> Bool {
+        frame.width >= minWideWidth && frame.width >= wideAspectRatio * frame.height
+    }
+
+    /// The visible part of the first static text inside a web element, found with a search-predicate
+    /// request on the element. Nil if there is none, or if the app searched outside the element.
+    private func webTextFrame(of element: AXUIElement, frame: CGRect) -> CGRect? {
+        let query: [String: Any] = [
+            "AXSearchKey": "AXStaticTextSearchKey",
+            "AXDirection": "AXDirectionNext",
+            "AXImmediateDescendantsOnly": false,
+            "AXResultsLimit": 1,
+            "AXVisibleOnly": true,
+        ]
+        requests += 1
+        guard let texts = AX.parameterizedAttribute(element, "AXUIElementsForSearchPredicate", query as CFDictionary)
+                as? [AXUIElement], let text = texts.first else { return nil }
+        let values = AX.attributes(text, [kAXPositionAttribute, kAXSizeAttribute])
+        requests += 1
+        guard let origin = AX.point(values[0]), let size = AX.size(values[1]) else { return nil }
+        let textFrame = CGRect(origin: origin, size: size).intersection(frame)
+        return textFrame.isNull || textFrame.isEmpty ? nil : textFrame
     }
 
     /// `step` with its index among the siblings counted so far with the same step.
@@ -207,9 +260,10 @@ final class ElementCollector {
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { continue }
             let frame = CGRect(origin: origin, size: size)
             guard !frame.isEmpty, frame.intersects(visibleFrame) else { continue }
+            let visible = frame.intersection(visibleFrame)
             targets.append(HintTarget(
-                element: AXRef(element: element), role: role, frame: frame.intersection(visibleFrame),
-                key: "\(path)>\(step)"
+                element: AXRef(element: element), role: role, frame: visible, key: "\(path)>\(step)",
+                textFrame: Self.isWide(visible) ? webTextFrame(of: element, frame: visible) : nil
             ))
             found += 1
         }
