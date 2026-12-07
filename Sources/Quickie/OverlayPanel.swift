@@ -43,6 +43,9 @@ final class OverlayView: NSView {
 
     private(set) var hints: [Hint] = []
     private var typed = ""
+    /// The placement of each hint's label, computed on the first draw after the hints change.
+    private var layouts: [LabelLayout] = []
+    private var layoutsBounds: NSRect = .null
 
     private static let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
     /// Extra space between letters, in points.
@@ -72,6 +75,7 @@ final class OverlayView: NSView {
     /// With `keepTyped`, the letters typed so far stay if some new hint still starts with them.
     func setHints(_ hints: [Hint], keepTyped: Bool = false) {
         self.hints = hints
+        layouts = []
         if !keepTyped || !hints.contains(where: { $0.label.hasPrefix(typed) }) {
             typed = ""
         }
@@ -104,9 +108,11 @@ final class OverlayView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.current?.cgContext.clear(dirtyRect)
-        for hint in hints where hint.label.hasPrefix(typed) {
-            let size = NSSize(width: Self.labelWidth(hint.label), height: Self.labelHeight)
-            let layout = layout(for: hint.viewFrame, centeredOn: hint.viewTextFrame?.midX ?? hint.viewFrame.midX, size: size)
+        if layouts.count != hints.count || layoutsBounds != bounds {
+            layouts = placeLabels()
+            layoutsBounds = bounds
+        }
+        for (hint, layout) in zip(hints, layouts) where hint.label.hasPrefix(typed) {
             guard layout.bounds.intersects(dirtyRect) else { continue }
 
             let path = Self.bubble(layout)
@@ -169,38 +175,79 @@ final class OverlayView: NSView {
     /// where it stays close to their content.
     private static let tallElementHeight: CGFloat = 80
 
-    /// Places the label below the element, centered on `centerX` (the element's middle, or its text's
-    /// for wide elements), its arrow pointing up at the bottom edge. At the bottom of the screen it goes
-    /// above the element, pointing down.
-    private func layout(for frame: CGRect, centeredOn centerX: CGFloat, size: NSSize) -> LabelLayout {
+    /// Horizontal moves tried when a label overlaps one placed before it, in order.
+    private static let shifts: [CGFloat] = [4, -4, 8, -8, 12, -12, 18, -18, 26, -26, 36, -36]
+
+    /// Places all labels, in hint order (reading order), so they do not overlap where avoidable.
+    /// Each label first goes to its preferred place; if that overlaps a label placed before it,
+    /// small moves sideways are tried, then the other side of the element, then larger moves.
+    /// A move is only taken if the arrow still points at the element. If nothing fits, the
+    /// preferred place is used.
+    private func placeLabels() -> [LabelLayout] {
+        var placed: [NSRect] = []
+        placed.reserveCapacity(hints.count)
+        return hints.map { hint in
+            let size = NSSize(width: Self.labelWidth(hint.label), height: Self.labelHeight)
+            let centerX = hint.viewTextFrame?.midX ?? hint.viewFrame.midX
+            let candidates = candidates(for: hint.viewFrame, centeredOn: centerX, size: size)
+            let layout = candidates.first { candidate in
+                !placed.contains { $0.intersects(candidate.bounds) }
+            } ?? candidates[0]
+            placed.append(layout.bounds)
+            return layout
+        }
+    }
+
+    /// Places for a label, best first. The preferred place is centered below the element on
+    /// `centerX` (the element's middle, or its text's for wide elements), its arrow pointing up at
+    /// the bottom edge; at the bottom of the screen it goes above, pointing down. Tall elements get
+    /// their label inside near the top edge.
+    private func candidates(for frame: CGRect, centeredOn centerX: CGFloat, size: NSSize) -> [LabelLayout] {
         let arrow = Self.arrowHeight
         let midX = min(max(centerX, frame.minX), frame.maxX)
-        var x = midX - size.width / 2
-        // Keep labels of elements at the left or right screen edge on screen.
-        x = min(max(x, bounds.minX), bounds.maxX - size.width)
 
-        let tip: NSPoint
-        let y: CGFloat
-        let pointsUp: Bool
+        let below = (tipY: frame.minY + Self.arrowOverlap, y: frame.minY + Self.arrowOverlap - arrow - size.height,
+                     pointsUp: true)
+        let above = (tipY: frame.maxY - Self.arrowOverlap, y: frame.maxY - Self.arrowOverlap + arrow, pointsUp: false)
+        let fitsBelow = below.y >= bounds.minY
+        let fitsAbove = above.y + size.height <= bounds.maxY
+
+        let sides: [(tipY: CGFloat, y: CGFloat, pointsUp: Bool)]
         if frame.height > Self.tallElementHeight {
-            tip = NSPoint(x: midX, y: frame.maxY - 2)
-            y = tip.y - arrow - size.height
-            pointsUp = true
-        } else if frame.minY - arrow - size.height >= bounds.minY {
-            tip = NSPoint(x: midX, y: frame.minY + Self.arrowOverlap)
-            y = tip.y - arrow - size.height
-            pointsUp = true
+            let tipY = frame.maxY - 2
+            sides = [(tipY, tipY - arrow - size.height, true)]
+        } else if fitsBelow {
+            sides = fitsAbove ? [below, above] : [below]
         } else {
-            tip = NSPoint(x: midX, y: frame.maxY - Self.arrowOverlap)
-            y = tip.y + arrow
-            pointsUp = false
+            sides = [above]
         }
 
-        let rect = NSRect(x: x, y: y, width: size.width, height: size.height)
-        // The arrow stays on the straight part of the edge, even when the label was moved on screen.
-        let inset = Self.cornerRadius + Self.arrowHalfWidth
-        let tipX = min(max(tip.x, rect.minX + inset), rect.maxX - inset)
-        return LabelLayout(rect: rect, tip: NSPoint(x: tipX, y: tip.y), pointsUp: pointsUp)
+        func layout(_ side: (tipY: CGFloat, y: CGFloat, pointsUp: Bool), shift: CGFloat) -> LabelLayout? {
+            var x = midX - size.width / 2 + shift
+            // Keep labels of elements at the left or right screen edge on screen.
+            x = min(max(x, bounds.minX), bounds.maxX - size.width)
+            let rect = NSRect(x: x, y: side.y, width: size.width, height: size.height)
+            // The arrow stays on the straight part of the edge, and must still point at the element.
+            let inset = Self.cornerRadius + Self.arrowHalfWidth
+            let tipX = min(max(midX, rect.minX + inset), rect.maxX - inset)
+            guard shift == 0 || (tipX >= frame.minX + 1 && tipX <= frame.maxX - 1) else { return nil }
+            return LabelLayout(rect: rect, tip: NSPoint(x: tipX, y: side.tipY), pointsUp: side.pointsUp)
+        }
+
+        let preferred = sides[0]
+        let other = sides.dropFirst().first
+        var result: [LabelLayout] = []
+        result += [layout(preferred, shift: 0)].compactMap { $0 }
+        result += Self.shifts.prefix(2).compactMap { layout(preferred, shift: $0) }
+        if let other {
+            result += [layout(other, shift: 0)].compactMap { $0 }
+            result += Self.shifts.prefix(2).compactMap { layout(other, shift: $0) }
+        }
+        result += Self.shifts.dropFirst(2).compactMap { layout(preferred, shift: $0) }
+        if let other {
+            result += Self.shifts.dropFirst(2).compactMap { layout(other, shift: $0) }
+        }
+        return result
     }
 
     /// The outline of a label: a rounded rectangle with an arrow on its top or bottom edge.
