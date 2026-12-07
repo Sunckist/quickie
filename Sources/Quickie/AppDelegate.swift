@@ -1,10 +1,12 @@
 import AppKit
 import Carbon.HIToolbox
+import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let permissionMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let launchAtLoginMenuItem = NSMenuItem(title: "Launch at Login", action: nil, keyEquivalent: "")
     private var permissionTimer: Timer?
     private let overlay = OverlayController()
     private var hotKey: HotKey?
@@ -36,10 +38,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissionMenuItem.isEnabled = false
         menu.addItem(permissionMenuItem)
         menu.addItem(.separator())
+        launchAtLoginMenuItem.target = self
+        launchAtLoginMenuItem.action = #selector(toggleLaunchAtLogin)
+        menu.addItem(launchAtLoginMenuItem)
+        updateLaunchAtLoginMenuItem()
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Quickie", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
 
         statusItem = item
+    }
+
+    /// Registers or unregisters Quickie as a login item. macOS may ask for approval in System Settings
+    /// > General > Login Items, in which case the status stays "requires approval" until given.
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            Log.app.error("could not change login item: \(error)")
+        }
+        updateLaunchAtLoginMenuItem()
+    }
+
+    private func updateLaunchAtLoginMenuItem() {
+        let status = SMAppService.mainApp.status
+        launchAtLoginMenuItem.state = status == .enabled ? .on : .off
+        launchAtLoginMenuItem.title = status == .requiresApproval
+            ? "Launch at Login (approve in System Settings)"
+            : "Launch at Login"
     }
 
     /// macOS sends no notification when access is granted, so poll until it is.
