@@ -88,9 +88,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showAbout() {
-        let info = Bundle.main.infoDictionary ?? [:]
-        let build = info["CFBundleVersion"] as? String ?? "?"
-        let commit = info["QuickieCommit"] as? String ?? "?"
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         let attributes: [NSAttributedString.Key: Any] = [
@@ -99,18 +96,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .paragraphStyle: paragraph,
         ]
         let credits = NSMutableAttributedString(
-            string: "Keyboard labels for everything clickable.\nOverlay: \(Settings.shared.hotKey.description)\n\n",
+            string: "Keyboard labels for everything clickable.\n\n",
             attributes: attributes)
         var link = attributes
         link[.link] = URL(string: "https://github.com/Sunckist/quickie")!
         credits.append(NSAttributedString(string: "github.com/Sunckist/quickie", attributes: link))
 
         // Quickie has no Dock icon, so it must be activated for the panel to come to the front.
+        // The panel shows the version and build number from Info.plist.
         NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .version: "build \(build), \(commit)",
-            .credits: credits,
-        ])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
 
     @objc private func showSettings() {
