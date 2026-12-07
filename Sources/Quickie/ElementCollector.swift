@@ -135,11 +135,8 @@ final class ElementCollector {
         }
         if !Roles.leaves.contains(role) {
             let childClip = hasFrame && Roles.clipping.contains(role) ? clip.intersection(frame) : clip
-            let childAttribute = Roles.withVisibleRows.contains(role) ? kAXVisibleRowsAttribute : kAXChildrenAttribute
-            let children = AX.elements(element, childAttribute)
-            requests += 1
             var childCounts: [String: Int] = [:]
-            for child in children {
+            for child in children(of: element, role: role) {
                 let childVisit = visit(child, clip: childClip, path: path, siblingCounts: &childCounts, depth: depth + 1)
                 result.found += childVisit.found
                 if result.textFrame == nil, let text = childVisit.textFrame, childVisit.textLevel < Self.maxTextDepth {
@@ -159,6 +156,24 @@ final class ElementCollector {
             result.found += 1
         }
         return result
+    }
+
+    /// The children worth visiting: the visible rows of tables, and the visible children of tab groups.
+    /// Java tab groups, as in IntelliJ's editor, list their tabs among the children as dead elements
+    /// that answer no request, and the live tabs only among the visible children. Apps without
+    /// visible children for a tab group get its children.
+    private func children(of element: AXUIElement, role: String) -> [AXUIElement] {
+        requests += 1
+        if Roles.withVisibleRows.contains(role) {
+            return AX.elements(element, kAXVisibleRowsAttribute)
+        }
+        if role == kAXTabGroupRole, let visible = AX.attribute(element, kAXVisibleChildrenAttribute) as? [AXUIElement] {
+            return visible
+        }
+        if role == kAXTabGroupRole {
+            requests += 1
+        }
+        return AX.elements(element, kAXChildrenAttribute)
     }
 
     /// Read-only text fields, which Java apps such as IntelliJ use for selectable labels, are not
