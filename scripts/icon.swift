@@ -3,6 +3,9 @@
 import AppKit
 
 let size: CGFloat = 1024
+/// Pixels per point of the image being drawn. Shadows are given in pixels, not points, so they are
+/// scaled by hand.
+var pixelScale: CGFloat = 1
 
 func rgb(_ hex: Int, _ alpha: CGFloat = 1) -> NSColor {
     NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
@@ -14,8 +17,8 @@ func drawBackground() {
     let path = NSBezierPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824), xRadius: 185, yRadius: 185)
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
-    shadow.shadowBlurRadius = 30
-    shadow.shadowOffset = NSSize(width: 0, height: -10)
+    shadow.shadowBlurRadius = 30 * pixelScale
+    shadow.shadowOffset = NSSize(width: 0, height: -10 * pixelScale)
     shadow.shadowColor = NSColor.black.withAlphaComponent(0.4)
     shadow.set()
     rgb(0x1E1F24).setFill()
@@ -44,8 +47,8 @@ func drawLabel() {
     let path = labelPath(body, arrowHeight: 100, arrowHalfWidth: 110, radius: 76)
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
-    shadow.shadowBlurRadius = 24
-    shadow.shadowOffset = NSSize(width: 0, height: -8)
+    shadow.shadowBlurRadius = 24 * pixelScale
+    shadow.shadowOffset = NSSize(width: 0, height: -8 * pixelScale)
     shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
     shadow.set()
     rgb(0xFFD940).setFill()
@@ -70,6 +73,7 @@ func png(pixels: Int) -> Data {
                                bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    pixelScale = CGFloat(pixels) / size
     let icon = NSImage(size: NSSize(width: size, height: size), flipped: true) { _ in
         drawBackground()
         drawLabel()
