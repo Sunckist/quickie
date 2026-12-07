@@ -7,12 +7,18 @@ import AppKit
 /// `Quickie --inspect <bundle id>`: lists every element that would get a label, with its saved label,
 /// role, frame and key, to compare the keys of two states of a window.
 ///
+/// `Quickie --inspect --mouse`: after 3 seconds, prints the element under the mouse pointer and each
+/// of its ancestors, to see why an element gets no label.
+///
 /// The terminal running it needs Accessibility access.
 @MainActor
 enum Inspect {
     static func run(arguments: [String]) -> Int32 {
+        if arguments == ["--mouse"] {
+            return inspectMouse()
+        }
         guard arguments.count == 1 || arguments.count == 2 else {
-            print("usage: Quickie --inspect <bundle id> [label]")
+            print("usage: Quickie --inspect <bundle id> [label] | --inspect --mouse")
             return 2
         }
         let bundleID = arguments[0]
@@ -54,6 +60,76 @@ enum Inspect {
         print("\(label): \(target.role) at \(target.frame)\nkey: \(key)\n")
         printDetails(of: target.element.element)
         return 0
+    }
+
+    private static func inspectMouse() -> Int32 {
+        guard AccessibilityPermission.isGranted() else {
+            print("no Accessibility access")
+            return 1
+        }
+        AX.setGlobalMessagingTimeout()
+        Thread.sleep(forTimeInterval: 3)
+        let mouse = NSEvent.mouseLocation
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let point = CGPoint(x: mouse.x, y: primaryHeight - mouse.y)
+        var hit: AXUIElement?
+        let status = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
+        guard status == .success, let hit else {
+            print("no element at \(point): \(status.rawValue)")
+            return 1
+        }
+
+        print("element at \(Int(point.x)),\(Int(point.y)):\n")
+        printDetails(of: hit)
+        print("\nancestors, nearest first:")
+        var element: AXUIElement? = AX.attribute(hit, kAXParentAttribute).map { $0 as! AXUIElement }
+        while let current = element {
+            print("  " + summary(of: current))
+            if AX.attribute(current, kAXRoleAttribute) as? String == "AXApplication" { break }
+            element = AX.attribute(current, kAXParentAttribute).map { $0 as! AXUIElement }
+        }
+        print("\nchildren:")
+        for child in AX.attribute(hit, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+            print("  " + summary(of: child))
+        }
+
+        // The parent an element reports can skip levels (Java does), so also search from the window
+        // down, through every element whose frame holds the point.
+        var pid: pid_t = 0
+        AXUIElementGetPid(hit, &pid)
+        if let window = AX.focusedWindow(pid: pid)?.window.element {
+            print("\nfrom the focused window down to the point:")
+            printPath(from: window, to: point, depth: 0)
+        }
+        return 0
+    }
+
+    private static func printPath(from element: AXUIElement, to point: CGPoint, depth: Int) {
+        guard depth < 40 else { return }
+        print(String(repeating: "  ", count: depth + 1) + summary(of: element))
+        let children = AX.elements(element, kAXChildrenAttribute) + AX.elements(element, kAXTabsAttribute)
+        for child in children {
+            let origin = AX.point(AX.attribute(child, kAXPositionAttribute))
+            let size = AX.size(AX.attribute(child, kAXSizeAttribute))
+            guard let origin, let size, CGRect(origin: origin, size: size).contains(point) else { continue }
+            printPath(from: child, to: point, depth: depth + 1)
+        }
+    }
+
+    /// Role, subrole, names, frame and actions on one line.
+    private static func summary(of element: AXUIElement) -> String {
+        let role = AX.attribute(element, kAXRoleAttribute) as? String ?? "?"
+        let subrole = AX.attribute(element, kAXSubroleAttribute) as? String
+        let names = [kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute]
+            .compactMap { AX.attribute(element, $0) as? String }
+            .filter { !$0.isEmpty }
+        let origin = AX.point(AX.attribute(element, kAXPositionAttribute))
+        let size = AX.size(AX.attribute(element, kAXSizeAttribute))
+        let frame = origin.flatMap { origin in size.map { CGRect(origin: origin, size: $0) } }
+        let frameText = frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "no frame"
+        let actions = AX.actionNames(element)
+        return "\(role)\(subrole.map { "/\($0)" } ?? "") \(names.map { "\"\($0)\"" }.joined(separator: " ")) "
+            + "[\(frameText)] actions: \(actions.isEmpty ? "-" : actions.joined(separator: ","))"
     }
 
     /// Label to entry, as LabelStore saves it.
