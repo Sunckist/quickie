@@ -20,7 +20,7 @@ struct CollectResult: Sendable {
     let milliseconds: Double
 }
 
-/// Walks the accessibility tree of a window and collects what can be clicked.
+/// Walks the accessibility tree of a window, and the app's menu bar, and collects what can be clicked.
 ///
 /// Most of the time goes to round trips to the target app, which answers them one by one on
 /// its main thread, so the walk is built to send as few requests as possible:
@@ -53,15 +53,21 @@ final class ElementCollector {
     private var visited = 0
     private var requests = 0
 
-    /// Collects the clickable elements of `window` that lie within `visibleArea` (AX coordinates).
-    func collect(window: AXRef, visibleArea: CGRect) -> CollectResult {
+    /// Collects the clickable elements of `window` within `windowArea`, and the items of the menu bar of
+    /// the app with `pid` within `screenArea`. Areas are in AX coordinates.
+    func collect(window: AXRef?, windowArea: CGRect, pid: pid_t, screenArea: CGRect) -> CollectResult {
         let start = ContinuousClock.now
         targets = []
         visited = 0
         requests = 0
 
-        var siblingCounts: [String: Int] = [:]
-        _ = visit(window.element, clip: visibleArea, path: "", siblingCounts: &siblingCounts, depth: 0)
+        if let window {
+            var siblingCounts: [String: Int] = [:]
+            _ = visit(window.element, clip: windowArea, path: "", siblingCounts: &siblingCounts, depth: 0)
+        }
+        // The app answers requests one at a time, so the menu bar is not walked in parallel:
+        // that would not finish sooner.
+        collectMenuBar(pid: pid, clip: screenArea)
 
         let elapsed = ContinuousClock.now - start
         let milliseconds = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000
@@ -143,6 +149,31 @@ final class ElementCollector {
         if role == kAXRowRole { return clickableDescendants == 0 }
         requests += 1
         return AX.actionNames(element).contains { !Roles.ignoredActions.contains($0) }
+    }
+
+    /// Collects the items of the app's menu bar: the Apple menu and the app's own menus.
+    private func collectMenuBar(pid: pid_t, clip: CGRect) {
+        requests += 1
+        guard let value = AX.attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute),
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return }
+        let items = AX.elements(value as! AXUIElement, kAXChildrenAttribute)
+        requests += 1
+
+        var counts: [String: Int] = [:]
+        for item in items {
+            let values = AX.attributes(item, Self.attributeNames)
+            requests += 1
+            visited += 1
+            guard let role = values[0] as? String else { continue }
+            let step = Self.step("\(role)=\(Self.name(values[4], values[5], values[6]))", counts: &counts)
+
+            guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { continue }
+            let frame = CGRect(origin: origin, size: size)
+            guard !frame.isEmpty, frame.intersects(clip) else { continue }
+            targets.append(HintTarget(
+                element: AXRef(element: item), role: role, frame: frame.intersection(clip), key: "menubar/\(step)"
+            ))
+        }
     }
 
     /// Fetches the controls and links of a web area with one search-predicate request.

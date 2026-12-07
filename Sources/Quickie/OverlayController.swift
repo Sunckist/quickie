@@ -1,7 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Shows the overlay and collects the targets of the frontmost app's focused window.
+/// Shows the overlay and collects the targets of the frontmost app's focused window and menu bar.
 ///
 /// The panel is created once at launch and reused, so showing it costs only a frame change
 /// and an order-front. Accessibility requests run on a background queue.
@@ -64,7 +64,8 @@ final class OverlayController {
 
         queue.async {
             let focused = AX.focusedWindow(pid: pid)
-            let screen = focused.flatMap { geometry.screen(containing: $0.frame) }
+            // Without a focused window only the menu bar is labeled, on the primary screen.
+            let screen = focused.flatMap { geometry.screen(containing: $0.frame) } ?? geometry.screens.first
 
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -73,15 +74,16 @@ final class OverlayController {
                 }
             }
 
-            guard let (window, frame) = focused else { return }
-            let visibleArea = screen.map { frame.intersection($0.axFrame) } ?? frame
-            let result = ElementCollector().collect(window: window, visibleArea: visibleArea)
+            guard let screenArea = screen?.axFrame else { return }
+            let windowArea = focused.map { $0.frame.intersection(screenArea) } ?? .null
+            let result = ElementCollector().collect(
+                window: focused?.window, windowArea: windowArea, pid: pid, screenArea: screenArea
+            )
 
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard session == self.session else { return }
-                    self.onCollected(result, app: app, window: window, windowFrame: frame, geometry: geometry,
-                                     triggeredAt: triggeredAt)
+                    self.onCollected(result, app: app, window: focused, geometry: geometry, triggeredAt: triggeredAt)
                 }
             }
         }
@@ -121,7 +123,7 @@ final class OverlayController {
             """)
     }
 
-    private func onCollected(_ result: CollectResult, app: NSRunningApplication, window: AXRef, windowFrame: CGRect,
+    private func onCollected(_ result: CollectResult, app: NSRunningApplication, window: (window: AXRef, frame: CGRect)?,
                              geometry: ScreenGeometry, triggeredAt: EventTime) {
         let origin = panel.frame.origin
         let hints = HintBuilder.hints(
@@ -129,10 +131,12 @@ final class OverlayController {
             labels: { labelStore.labels(for: $0, app: Self.storeName(app)) },
             toView: { geometry.toCocoa($0).offsetBy(dx: -origin.x, dy: -origin.y) }
         )
-        if cache[window] == nil && cache.count >= Self.maxCachedWindows, let key = cache.keys.first {
-            cache[key] = nil
+        if let window {
+            if cache[window.window] == nil && cache.count >= Self.maxCachedWindows, let key = cache.keys.first {
+                cache[key] = nil
+            }
+            cache[window.window] = CachedHints(windowFrame: window.frame, panelOrigin: origin, hints: hints)
         }
-        cache[window] = CachedHints(windowFrame: windowFrame, panelOrigin: origin, hints: hints)
 
         Log.perf.info("""
             \(app.bundleIdentifier ?? "?", privacy: .public): \(result.targets.count) targets, \

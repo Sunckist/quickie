@@ -28,12 +28,15 @@ enum Benchmark {
             return 1
         }
         let geometry = ScreenGeometry.current()
-        let visibleArea = geometry.screen(containing: windowFrame).map { windowFrame.intersection($0.axFrame) } ?? windowFrame
+        let screenArea = (geometry.screen(containing: windowFrame) ?? geometry.screens.first)?.axFrame ?? windowFrame
+        let windowArea = windowFrame.intersection(screenArea)
 
         print("\(bundleID): window \(describe(windowFrame)), \(runs) runs")
         var times: [Double] = []
         for run in 1...runs {
-            let result = ElementCollector().collect(window: window, visibleArea: visibleArea)
+            let result = ElementCollector().collect(
+                window: window, windowArea: windowArea, pid: app.processIdentifier, screenArea: screenArea
+            )
             times.append(result.milliseconds)
             print(String(format: "  run %2d: %7.1f ms  %4d targets  %5d elements  %5d requests",
                          run, result.milliseconds, result.targets.count, result.visited, result.requests))
