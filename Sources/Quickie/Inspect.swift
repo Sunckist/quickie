@@ -124,7 +124,17 @@ enum Inspect {
     @discardableResult
     private static func printPath(from element: AXUIElement, to point: CGPoint, depth: Int) -> AXUIElement {
         guard depth < 40 else { return element }
-        print(String(repeating: "  ", count: depth + 1) + summary(of: element))
+        let indent = String(repeating: "  ", count: depth + 1)
+        print(indent + summary(of: element))
+        if let role = AX.attribute(element, kAXRoleAttribute) as? String, role == "AXTable" || role == "AXOutline" {
+            for name in [kAXRowsAttribute, kAXVisibleRowsAttribute] {
+                let rows = AX.elements(element, name)
+                print("\(indent)  \(name): \(rows.count), the first ones:")
+                for row in rows.prefix(6) {
+                    print("\(indent)    " + summary(of: row))
+                }
+            }
+        }
         let children = AX.elements(element, kAXChildrenAttribute) + AX.elements(element, kAXTabsAttribute)
         for child in children {
             let origin = AX.point(AX.attribute(child, kAXPositionAttribute))
