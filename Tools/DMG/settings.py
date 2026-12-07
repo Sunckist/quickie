@@ -11,7 +11,6 @@ app = defines["app"]
 app_name = os.path.basename(app)
 
 format = "UDZO"
-compression_level = 9
 filesystem = "HFS+"
 size = None
 

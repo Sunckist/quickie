@@ -20,7 +20,7 @@ HEIGHT=380
 
 if [[ ! -x build/venv/bin/dmgbuild ]]; then
     python3 -m venv build/venv
-    build/venv/bin/pip install --quiet dmgbuild
+    build/venv/bin/pip install --quiet --disable-pip-version-check dmgbuild
 fi
 
 scripts/build.sh release
