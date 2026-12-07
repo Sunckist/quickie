@@ -28,4 +28,4 @@ scripts/inspect.sh com.jetbrains.intellij SR
 ```
 
 `inspect.sh` prints the attributes and actions of the element behind a label, to see why it is labeled.
-Both need Accessibility access for the terminal running them.
+It runs through Quickie's own Accessibility access; `--bench` needs it for the terminal.
