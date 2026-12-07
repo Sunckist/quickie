@@ -44,19 +44,19 @@ final class OverlayView: NSView {
     private(set) var hints: [Hint] = []
     private var typed = ""
 
-    private static let font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
+    private static let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    /// Extra space between letters, in points.
+    private static let kern: CGFloat = 0.6
     private static let textColor = NSColor.black
     private static let typedColor = NSColor.black.withAlphaComponent(0.35)
     private static let background = NSColor(calibratedRed: 1, green: 0.85, blue: 0.25, alpha: 1)
     private static let border = NSColor.black.withAlphaComponent(0.4)
-    private static let padding = NSSize(width: 3, height: 2.5)
+    private static let padding = NSSize(width: 5, height: 2.5)
     /// Labels are capital letters only, so their height is the cap height, not the full line height.
-    private static let labelSize: NSSize = {
-        let text = NSAttributedString(string: String(repeating: "W", count: LabelAlphabet.length),
-                                      attributes: [.font: font])
-        return NSSize(width: ceil(text.size().width) + 2 * padding.width,
-                      height: ceil(font.capHeight + 2 * padding.height))
-    }()
+    private static let labelHeight = ceil(font.capHeight + 2 * padding.height)
+    private static let minLabelWidth = ceil(labelHeight * 1.6)
+    /// The font is proportional, so each label has its own width.
+    private static var labelWidths: [String: CGFloat] = [:]
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -105,7 +105,7 @@ final class OverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.current?.cgContext.clear(dirtyRect)
         for hint in hints where hint.label.hasPrefix(typed) {
-            let layout = layout(for: hint.viewFrame)
+            let layout = layout(for: hint.viewFrame, size: NSSize(width: Self.labelWidth(hint.label), height: Self.labelHeight))
             guard layout.bounds.intersects(dirtyRect) else { continue }
 
             let path = Self.bubble(layout)
@@ -115,14 +115,33 @@ final class OverlayView: NSView {
             path.lineWidth = 1
             path.stroke()
 
-            let text = NSMutableAttributedString(string: hint.label, attributes: [
-                .font: Self.font, .foregroundColor: Self.textColor,
-            ])
+            let text = Self.text(hint.label)
             text.addAttribute(.foregroundColor, value: Self.typedColor, range: NSRange(location: 0, length: typed.count))
             // draw(at:) takes the bottom of the line, below the baseline by the descender.
             let baseline = layout.rect.midY - Self.font.capHeight / 2
-            text.draw(at: NSPoint(x: layout.rect.minX + Self.padding.width, y: baseline + Self.font.descender))
+            let x = layout.rect.midX - Self.textWidth(text) / 2
+            text.draw(at: NSPoint(x: x, y: baseline + Self.font.descender))
         }
+    }
+
+    private static func text(_ label: String) -> NSMutableAttributedString {
+        let text = NSMutableAttributedString(string: label, attributes: [
+            .font: font, .foregroundColor: textColor, .kern: kern,
+        ])
+        // No kerning after the last letter, so the text stays centered.
+        text.addAttribute(.kern, value: 0, range: NSRange(location: text.length - 1, length: 1))
+        return text
+    }
+
+    private static func textWidth(_ text: NSAttributedString) -> CGFloat {
+        ceil(text.size().width)
+    }
+
+    private static func labelWidth(_ label: String) -> CGFloat {
+        if let width = labelWidths[label] { return width }
+        let width = max(minLabelWidth, textWidth(text(label)) + 2 * padding.width)
+        labelWidths[label] = width
+        return width
     }
 
     private struct LabelLayout {
@@ -143,16 +162,15 @@ final class OverlayView: NSView {
     private static let arrowHeight: CGFloat = 3
     private static let arrowHalfWidth: CGFloat = 3.5
     /// How far the arrow reaches into the element, so the label sits close to it.
-    private static let arrowOverlap: CGFloat = 3
-    private static let cornerRadius: CGFloat = 3
+    private static let arrowOverlap: CGFloat = 5
+    private static let cornerRadius: CGFloat = 3.5
     /// Taller elements, such as text areas, get their label inside near the top edge,
     /// where it stays close to their content.
     private static let tallElementHeight: CGFloat = 80
 
     /// Places the label centered below the element, its arrow pointing up at the bottom edge.
     /// At the bottom of the screen it goes above the element, pointing down.
-    private func layout(for frame: CGRect) -> LabelLayout {
-        let size = Self.labelSize
+    private func layout(for frame: CGRect, size: NSSize) -> LabelLayout {
         let arrow = Self.arrowHeight
         var x = frame.midX - size.width / 2
         // Keep labels of elements at the left or right screen edge on screen.
