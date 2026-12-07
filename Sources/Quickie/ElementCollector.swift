@@ -252,7 +252,7 @@ final class ElementCollector {
             let values = AX.attributes(element, Self.webAttributeNames)
             requests += 1
             visited += 1
-            guard let role = values[0] as? String else { continue }
+            guard let role = values[0] as? String, !Roles.notClickableOnWeb.contains(role) else { continue }
 
             // DOM id, link target, then the visible name; the index separates equal ones.
             let step = Self.step("\(role)=\(Self.name(values[8], values[7], values[5], values[6]))", counts: &counts)
@@ -285,6 +285,11 @@ private enum Roles {
         "AXStaticText", "AXHeading", "AXProgressIndicator", "AXBusyIndicator", "AXLevelIndicator",
         "AXGrowArea", "AXMatte", "AXRuler",
     ]
+
+    /// Roles the web search predicate returns because they take keyboard focus, though clicking them
+    /// does nothing useful: lists, trees and Slack's message containers. Their rows and controls are
+    /// returned on their own.
+    static let notClickableOnWeb = notClickable.union(["AXGroup"])
 
     /// Roles whose children are never worth a request.
     static let leaves: Set<String> = [
