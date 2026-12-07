@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prints the attributes and actions of the element behind a label.
-# Usage: scripts/inspect.sh <bundle id> <label>
+# Usage: scripts/inspect.sh <bundle id> [label]   (without a label: list all labeled elements)
 #
 # Runs through `open`, so it uses Quickie's own Accessibility access instead of the terminal's.
 set -eu
