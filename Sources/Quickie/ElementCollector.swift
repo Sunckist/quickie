@@ -49,9 +49,9 @@ final class ElementCollector {
         kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute,
     ]
     /// Java's tool window tabs, as in IntelliJ, are static text without actions; having AXSelected
-    /// and no children tells them from plain text, see isClickable. Only Java's text fields have
-    /// AXEdited.
-    private static let walkAttributeNames = attributeNames + [kAXSelectedAttribute, "AXEdited"]
+    /// and no children tells them from plain text, and AXIndex from the tool window's title, see
+    /// isClickable. Only Java's text fields have AXEdited.
+    private static let walkAttributeNames = attributeNames + [kAXSelectedAttribute, "AXEdited", "AXIndex"]
     private static let webAttributeNames = attributeNames + [kAXURLAttribute, "AXDOMIdentifier"]
     private static let maxNameLength = 40
     private static let maxDepth = 128
@@ -152,7 +152,7 @@ final class ElementCollector {
 
         // Java reports components it does not show at the screen origin; nothing real sits exactly there.
         if hasFrame && frame.origin != .zero && isClickable(
-            element, role: role, selectable: values[8] != nil, edited: values[9] as? Bool,
+            element, role: role, selectable: values[8] != nil, edited: values[9] as? Bool, index: values[10] as? Int,
             clickableDescendants: result.found
         ) {
             let visible = frame.intersection(clip)
@@ -299,7 +299,7 @@ final class ElementCollector {
     }
 
     private func isClickable(
-        _ element: AXUIElement, role: String, selectable: Bool, edited: Bool?, clickableDescendants: Int
+        _ element: AXUIElement, role: String, selectable: Bool, edited: Bool?, index: Int?, clickableDescendants: Int
     ) -> Bool {
         if Roles.textInputs.contains(role) {
             // Java says every text field is edited, read-only HTML panes too, but those have children.
@@ -307,8 +307,9 @@ final class ElementCollector {
             return edited && !hasChildren(element)
         }
         // Selectable text in IntelliJ, such as a branch name in the Git log, also has AXSelected, but
-        // has children where tabs have none.
-        if role == kAXStaticTextRole && selectable { return !hasChildren(element) }
+        // has children where tabs have none. The tool window's title, which does nothing when
+        // clicked, looks like a tab but is the first child of the tool window, before the tabs.
+        if role == kAXStaticTextRole && selectable { return index != 0 && !hasChildren(element) }
         if Roles.clickable.contains(role) { return true }
         if Roles.notClickable.contains(role) { return false }
         // Table rows rarely list actions but select on click; label them unless their cells have targets.
