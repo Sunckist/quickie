@@ -99,21 +99,34 @@ enum Inspect {
         AXUIElementGetPid(hit, &pid)
         if let window = AX.focusedWindow(pid: pid)?.window.element {
             print("\nfrom the focused window down to the point:")
-            printPath(from: window, to: point, depth: 0)
+            let last = printPath(from: window, to: point, depth: 0)
+            print("\nthe last element on that path:\n")
+            printDetails(of: last)
+            for name in [kAXChildrenAttribute, kAXTabsAttribute, kAXVisibleChildrenAttribute, kAXContentsAttribute] {
+                var count: CFIndex = 0
+                let status = AXUIElementGetAttributeValueCount(last, name as CFString, &count)
+                print("\n\(name): \(status == .success ? "\(count)" : "error \(status.rawValue)")")
+                for child in AX.elements(last, name) {
+                    print("  " + summary(of: child))
+                }
+            }
         }
         return 0
     }
 
-    private static func printPath(from element: AXUIElement, to point: CGPoint, depth: Int) {
-        guard depth < 40 else { return }
+    /// Prints the path and returns its last element.
+    @discardableResult
+    private static func printPath(from element: AXUIElement, to point: CGPoint, depth: Int) -> AXUIElement {
+        guard depth < 40 else { return element }
         print(String(repeating: "  ", count: depth + 1) + summary(of: element))
         let children = AX.elements(element, kAXChildrenAttribute) + AX.elements(element, kAXTabsAttribute)
         for child in children {
             let origin = AX.point(AX.attribute(child, kAXPositionAttribute))
             let size = AX.size(AX.attribute(child, kAXSizeAttribute))
             guard let origin, let size, CGRect(origin: origin, size: size).contains(point) else { continue }
-            printPath(from: child, to: point, depth: depth + 1)
+            return printPath(from: child, to: point, depth: depth + 1)
         }
+        return element
     }
 
     /// Role, subrole, names, frame and actions on one line.
