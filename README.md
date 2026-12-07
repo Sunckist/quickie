@@ -17,7 +17,7 @@ Signing with the same certificate keeps that permission across rebuilds.
 ## Measure
 
 ```sh
-scripts/logs.sh   # timings of each activation of the overlay
+scripts/logs.sh   # timings of recent activations of the overlay (-f to follow)
 build/Quickie.app/Contents/MacOS/Quickie --bench com.apple.finder 10
 ```
 
