@@ -9,6 +9,7 @@ Requires the Xcode Command Line Tools and macOS 14 or later.
 scripts/create-dev-cert.sh   # once: self-signed certificate "Quickie Dev"
 scripts/build.sh             # builds and signs build/Quickie.app
 open build/Quickie.app
+scripts/restart.sh           # quits a running Quickie and opens the new build
 ```
 
 Quickie needs Accessibility access (System Settings → Privacy & Security → Accessibility).
