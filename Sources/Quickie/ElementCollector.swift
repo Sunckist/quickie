@@ -169,12 +169,13 @@ final class ElementCollector {
     /// Java tab groups, as in IntelliJ's editor, list their tabs among the children as dead elements
     /// that answer no request, and the live tabs only among the visible children. Apps without
     /// visible children for a tab group get its children. Java tables and trees, as in IntelliJ's Git
-    /// log, list no visible rows; see rows(of:within:).
+    /// log, list no visible rows; only their first visible row is visited, see firstRow(of:within:).
     private func children(of element: AXUIElement, role: String, clip: CGRect) -> [AXUIElement] {
         requests += 1
         if Roles.withVisibleRows.contains(role) {
             let rows = AX.elements(element, kAXVisibleRowsAttribute)
-            return rows.isEmpty ? self.rows(of: element, within: clip) : rows
+            if !rows.isEmpty { return rows }
+            return firstRow(of: element, within: clip).map { [$0] } ?? []
         }
         if role == kAXTabGroupRole, let visible = AX.attribute(element, kAXVisibleChildrenAttribute) as? [AXUIElement] {
             return visible
@@ -185,11 +186,12 @@ final class ElementCollector {
         return AX.elements(element, kAXChildrenAttribute)
     }
 
-    /// The rows of `element` within `clip`. All rows can number in the thousands, but they are in
-    /// order from top to bottom, so a binary search on their frames finds the first visible one.
-    /// Java's visible children are no help: in a table they are the visible cells, whose frames are
-    /// wrong.
-    private func rows(of element: AXUIElement, within clip: CGRect) -> [AXUIElement] {
+    /// The first row of `element` that is mostly within `clip`. Labeling it is enough to focus the
+    /// list, as the arrow keys reach the others, and labeling every row would clutter IntelliJ's lists
+    /// and trees. All rows can number in the thousands, but they are in order from top to bottom, so
+    /// a binary search on their frames finds it. Java's visible children are no help: in a table they
+    /// are the visible cells, whose frames are wrong.
+    private func firstRow(of element: AXUIElement, within clip: CGRect) -> AXUIElement? {
         requests += 1
         let rows = AX.elements(element, kAXRowsAttribute)
         func frame(_ index: Int) -> CGRect? {
@@ -203,17 +205,14 @@ final class ElementCollector {
         var end = rows.count
         while first < end {
             let middle = (first + end) / 2
-            if let frame = frame(middle), frame.maxY <= clip.minY {
+            if let frame = frame(middle), frame.midY <= clip.minY {
                 first = middle + 1
             } else {
                 end = middle
             }
         }
-        end = first
-        while end < rows.count, let frame = frame(end), frame.minY < clip.maxY {
-            end += 1
-        }
-        return Array(rows[first..<end])
+        guard first < rows.count, let frame = frame(first), frame.midY < clip.maxY else { return nil }
+        return rows[first]
     }
 
     /// Read-only text fields, which Java apps such as IntelliJ use for selectable labels, are not
