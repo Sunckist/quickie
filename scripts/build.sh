@@ -24,6 +24,13 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 
+# Build number from the commit count, and the commit itself, shown in About Quickie.
+build_number=$(git rev-list --count HEAD 2>/dev/null || echo 0)
+commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+if [ -n "$(git status --porcelain 2>/dev/null)" ]; then commit="$commit-dirty"; fi
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build_number" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :QuickieCommit string $commit" "$app/Contents/Info.plist"
+
 # Module cache inside build/ so nothing is written to the system temp folders.
 # shellcheck disable=SC2086
 swiftc $flags \
