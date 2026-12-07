@@ -172,14 +172,24 @@ final class ElementCollector {
 
     private static let namedPrefix = "named/"
 
-    /// Appends an index to the keys of named targets with equal keys, in walk order. Only targets
-    /// count: IntelliJ keeps hidden copies of its tool window buttons, which would shift the index of
-    /// the visible one if every element with the name were counted.
+    /// Appends an index to the keys of named targets with equal keys, in reading order (top to bottom,
+    /// then left to right) rather than walk order. Elements that come and go, such as the Project tab
+    /// of the tool window IntelliJ opens right of its Project button, then only shift the index of
+    /// equal names below or right of them. Only targets count, not every element with the name.
     private func numberNamedTargets() {
+        let named = targets.indices
+            .filter { targets[$0].key.hasPrefix(Self.namedPrefix) }
+            .sorted { Self.readsBefore(targets[$0].frame, targets[$1].frame) }
         var counts: [String: Int] = [:]
-        for index in targets.indices where targets[index].key.hasPrefix(Self.namedPrefix) {
+        for index in named {
             targets[index].key = Self.step(targets[index].key, counts: &counts)
         }
+    }
+
+    /// Reading order; frames within a few points of the same top count as one row.
+    private static func readsBefore(_ a: CGRect, _ b: CGRect) -> Bool {
+        if abs(a.minY - b.minY) > 4 { return a.minY < b.minY }
+        return a.minX < b.minX
     }
 
     private static func isWide(_ frame: CGRect) -> Bool {
