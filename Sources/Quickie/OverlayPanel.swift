@@ -173,8 +173,9 @@ final class OverlayView: NSView {
     /// How far the arrow reaches into the element, so the label sits close to it.
     private static let arrowOverlap: CGFloat = 5
     private static let cornerRadius: CGFloat = 3.5
-    /// Taller elements, such as editors and text areas, get their label inside near the bottom edge,
-    /// pointing down at it, out of the way of their content and of the labels along their top.
+    /// Taller elements, such as editors and text areas, keep their label at the bottom edge, out of
+    /// the way of the labels along their top, rather than above when there is room below; at the
+    /// bottom of the screen it goes just inside that edge.
     private static let tallElementHeight: CGFloat = 80
 
     /// Horizontal moves tried when a label overlaps one placed before it, in order.
@@ -215,8 +216,8 @@ final class OverlayView: NSView {
 
     /// Places for a label, best first. The preferred place is centered below the element on
     /// `centerX` (the element's middle, or its text's for wide elements), its arrow pointing up at
-    /// the bottom edge; at the bottom of the screen it goes above, pointing down. Tall elements get
-    /// their label inside near the bottom edge, pointing down.
+    /// the bottom edge; at the bottom of the screen it goes above, pointing down. Tall elements whose
+    /// bottom edge is at the bottom of the screen get their label just inside it, pointing down.
     private func candidates(for frame: CGRect, centeredOn centerX: CGFloat, size: NSSize) -> [LabelLayout] {
         let arrow = Self.arrowHeight
         let midX = min(max(centerX, frame.minX), frame.maxX)
@@ -231,7 +232,8 @@ final class OverlayView: NSView {
         if frame.height > Self.tallElementHeight {
             // View coordinates have y up, so minY is the bottom edge.
             let tipY = frame.minY + 2
-            sides = [(tipY, tipY + arrow, false)]
+            let inside = (tipY: tipY, y: tipY + arrow, pointsUp: false)
+            sides = fitsBelow ? [below, inside] : [inside]
         } else if fitsBelow {
             sides = fitsAbove ? [below, above] : [below]
         } else {
