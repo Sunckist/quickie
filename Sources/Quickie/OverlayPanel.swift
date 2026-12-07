@@ -190,12 +190,25 @@ final class OverlayView: NSView {
             let size = NSSize(width: Self.labelWidth(hint.label), height: Self.labelHeight)
             let centerX = hint.viewTextFrame?.midX ?? hint.viewFrame.midX
             let candidates = candidates(for: hint.viewFrame, centeredOn: centerX, size: size)
-            let layout = candidates.first { candidate in
-                !placed.contains { $0.intersects(candidate.bounds) }
-            } ?? candidates[0]
+            if let free = candidates.first(where: { candidate in !placed.contains { $0.intersects(candidate.bounds) } }) {
+                placed.append(free.bounds)
+                return free
+            }
+            let layout = candidates[0]
+            if let other = placed.firstIndex(where: { $0.intersects(layout.bounds) }) {
+                Log.app.info("""
+                    label \(hint.label, privacy: .public) at \(Self.describe(hint.viewFrame), privacy: .public) \
+                    overlaps \(self.hints[other].label, privacy: .public) at \
+                    \(Self.describe(self.hints[other].viewFrame), privacy: .public): \(candidates.count) places tried
+                    """)
+            }
             placed.append(layout.bounds)
             return layout
         }
+    }
+
+    private static func describe(_ rect: CGRect) -> String {
+        "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))"
     }
 
     /// Places for a label, best first. The preferred place is centered below the element on
