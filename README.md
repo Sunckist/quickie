@@ -16,6 +16,18 @@ scripts/make-icon.sh         # redraws Resources/AppIcon.icns from scripts/icon.
 Quickie needs Accessibility access (System Settings → Privacy & Security → Accessibility).
 Signing with the same certificate keeps that permission across rebuilds.
 
+## Package
+
+```sh
+scripts/package.sh   # build/Quickie.dmg, with a link to Applications to drag the app to
+```
+
+Run it outside a sandbox: creating disk images needs the system's disk services. The first run
+installs [dmgbuild](https://github.com/dmgbuild/dmgbuild) in `build/venv`, which writes the
+window layout into the image. The app is signed with the self-signed certificate, not a Developer
+ID, so on other Macs Gatekeeper blocks the first start: allow it under System Settings → Privacy &
+Security → Open Anyway.
+
 ## Test
 
 ```sh
