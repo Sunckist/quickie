@@ -68,9 +68,12 @@ final class OverlayView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
-    func setHints(_ hints: [Hint]) {
+    /// With `keepTyped`, the letters typed so far stay if some new hint still starts with them.
+    func setHints(_ hints: [Hint], keepTyped: Bool = false) {
         self.hints = hints
-        typed = ""
+        if !keepTyped || !hints.contains(where: { $0.label.hasPrefix(typed) }) {
+            typed = ""
+        }
         needsDisplay = true
     }
 
