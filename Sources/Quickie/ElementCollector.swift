@@ -34,7 +34,7 @@ struct CollectResult: Sendable {
 /// - elements outside the visible area are skipped along with their subtrees.
 ///
 /// Each target gets a key that stays the same as long as the element does. A named element (by
-/// identifier, title, description or help) is keyed by role and name, with an index for equal names,
+/// identifier, title, description or help) is keyed by role, name and depth, with an index for equal ones,
 /// so it keeps its label when the window's layout changes around it. An unnamed element is keyed by its
 /// path from the window, where each step holds only role, identifier and index among siblings with the
 /// same role and identifier: the titles of containers name the document or view (the window, a web
@@ -108,13 +108,15 @@ final class ElementCollector {
 
         let pathStep = Self.step("\(role):\(Self.name(values[4], values[1]))", counts: &siblingCounts)
         let path = "\(parentPath)/\(pathStep)"
-        // Named elements are keyed by role and name alone, so they keep their label when the window's
-        // layout changes around them, as when IntelliJ opens a tool window. The index separates equal
-        // names, in walk order. Unnamed elements fall back to their path.
+        // Named elements are keyed by role, name and depth, so they keep their label when the window's
+        // layout changes around them, as when IntelliJ opens a tool window. The depth tells apart equal
+        // names in different places, such as IntelliJ's Project button and the Project tab of the tool
+        // window it opens; the index separates the rest, in walk order. Unnamed elements fall back to
+        // their path.
         let name = Self.name(values[4], values[5], values[6], values[7])
         let key = name.isEmpty
             ? "\(parentPath)/" + Self.step("\(role)=", counts: &siblingCounts)
-            : "named/" + Self.step("\(role)=\(name)", counts: &namedCounts)
+            : "named/" + Self.step("\(role)=\(name)@\(depth)", counts: &namedCounts)
 
         let frame: CGRect = {
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { return .null }
