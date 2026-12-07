@@ -30,11 +30,13 @@ struct CollectResult: Sendable {
 /// - web content is fetched with one search-predicate request instead of walking the DOM tree,
 /// - elements outside the visible area are skipped along with their subtrees.
 ///
-/// Each target gets a key that stays the same as long as the element does. It is the path from the
-/// window, where each step is the element's role, its identifier, title or description, and its
-/// index among siblings with the same role and name. Web elements use their DOM id or URL instead
-/// of a path, since the search-predicate request returns them without one. Window titles are left
-/// out because they name the document, so all windows of an app share their labels.
+/// Each target gets a key that stays the same as long as the element does: the path from the window
+/// and a last step naming the element itself. Path steps hold only role, identifier and index among
+/// siblings with the same role and identifier, because the titles of containers name the document or
+/// view (the window, a web area, Slack's channel), and would change every label with it. The last step
+/// adds the element's title or description and counts siblings by that name instead. Web elements are
+/// named by DOM id, URL or name after the path to their web area, since the search-predicate request
+/// returns them without a path.
 ///
 /// Not thread-safe: use one collector per walk.
 final class ElementCollector {
@@ -67,7 +69,7 @@ final class ElementCollector {
     }
 
     /// Returns the number of targets found in the subtree of `element`, itself included.
-    /// `siblingCounts` counts the siblings visited so far per role and name, for the key's index.
+    /// `siblingCounts` counts the siblings visited so far per step, for the steps' indexes.
     private func visit(
         _ element: AXUIElement, clip: CGRect, path parentPath: String, siblingCounts: inout [String: Int], depth: Int
     ) -> Int {
@@ -78,14 +80,9 @@ final class ElementCollector {
         visited += 1
         guard let role = values[0] as? String else { return 0 }
 
-        // The window is named by identifier or subrole only: its title changes with the document.
-        let name = depth == 0
-            ? Self.name(values[4], values[1])
-            : Self.name(values[4], values[5], values[6])
-        let step = "\(role):\(name)"
-        let index = siblingCounts[step, default: 0]
-        siblingCounts[step] = index + 1
-        let path = "\(parentPath)/\(step)[\(index)]"
+        let pathStep = Self.step("\(role):\(Self.name(values[4], values[1]))", counts: &siblingCounts)
+        let path = "\(parentPath)/\(pathStep)"
+        let key = "\(parentPath)/" + Self.step("\(role)=\(Self.name(values[4], values[5], values[6]))", counts: &siblingCounts)
 
         let frame: CGRect = {
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { return .null }
@@ -115,10 +112,17 @@ final class ElementCollector {
         }
 
         if hasFrame && isClickable(element, role: role, clickableDescendants: found) {
-            targets.append(HintTarget(element: AXRef(element: element), role: role, frame: frame.intersection(clip), key: path))
+            targets.append(HintTarget(element: AXRef(element: element), role: role, frame: frame.intersection(clip), key: key))
             found += 1
         }
         return found
+    }
+
+    /// `step` with its index among the siblings counted so far with the same step.
+    private static func step(_ step: String, counts: inout [String: Int]) -> String {
+        let index = counts[step, default: 0]
+        counts[step] = index + 1
+        return "\(step)[\(index)]"
     }
 
     /// The first non-empty string among `values`, shortened; empty if there is none.
@@ -167,16 +171,14 @@ final class ElementCollector {
             guard let role = values[0] as? String else { continue }
 
             // DOM id, link target, then the visible name; the index separates equal ones.
-            let step = "\(role):\(Self.name(values[8], values[7], values[5], values[6]))"
-            let index = counts[step, default: 0]
-            counts[step] = index + 1
+            let step = Self.step("\(role)=\(Self.name(values[8], values[7], values[5], values[6]))", counts: &counts)
 
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { continue }
             let frame = CGRect(origin: origin, size: size)
             guard !frame.isEmpty, frame.intersects(visibleFrame) else { continue }
             targets.append(HintTarget(
                 element: AXRef(element: element), role: role, frame: frame.intersection(visibleFrame),
-                key: "\(path)>\(step)[\(index)]"
+                key: "\(path)>\(step)"
             ))
             found += 1
         }
