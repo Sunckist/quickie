@@ -188,10 +188,25 @@ final class ElementCollector {
 
     /// The first row of `element` that is mostly within `clip`. Labeling it is enough to focus the
     /// list, as the arrow keys reach the others, and labeling every row would clutter IntelliJ's lists
-    /// and trees. All rows can number in the thousands, but they are in order from top to bottom, so
-    /// a binary search on their frames finds it. Java's visible children are no help: in a table they
-    /// are the visible cells, whose frames are wrong.
+    /// and trees. Java's trees list their rows near the visible ones as visible children, but their
+    /// tables list cells there, whose frames are wrong; see firstOfAllRows for those.
     private func firstRow(of element: AXUIElement, within clip: CGRect) -> AXUIElement? {
+        requests += 1
+        for child in AX.elements(element, kAXVisibleChildrenAttribute) {
+            requests += 1
+            let values = AX.attributes(child, [kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute])
+            guard values[0] as? String == kAXRowRole else { return firstOfAllRows(of: element, within: clip) }
+            guard let origin = AX.point(values[1]), let size = AX.size(values[2]) else { continue }
+            let frame = CGRect(origin: origin, size: size)
+            if frame.midY > clip.minY { return frame.midY < clip.maxY ? child : nil }
+        }
+        return nil
+    }
+
+    /// The first row of `element` that is mostly within `clip`, searched among all its rows. They can
+    /// number in the thousands, but are in order from top to bottom, so a binary search on their
+    /// frames finds it. Java's trees give these rows empty frames; Java's tables give real ones.
+    private func firstOfAllRows(of element: AXUIElement, within clip: CGRect) -> AXUIElement? {
         requests += 1
         let rows = AX.elements(element, kAXRowsAttribute)
         func frame(_ index: Int) -> CGRect? {
