@@ -1,18 +1,23 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Shows and hides the overlay. The panel is created once at launch and reused,
-/// so showing it costs only a frame change and an order-front.
+/// Shows the overlay and collects the targets of the frontmost app's focused window.
+/// The panel is created once at launch and reused, so showing it costs only a frame change
+/// and an order-front. Accessibility requests run on a background queue.
 @MainActor
 final class OverlayController {
     private let panel = OverlayPanel()
+    private let queue = DispatchQueue(label: "quickie.collect", qos: .userInteractive)
+    /// Identifies the current activation, so results of an earlier one are dropped.
+    private var session = 0
+    private var targets: [HintTarget] = []
 
     init() {
         panel.overlayView.onCancel = { [weak self] in self?.hide() }
         panel.onResignKey = { [weak self] in self?.hide() }
     }
 
-    /// `triggeredAt` is the time of the key press, used to log the latency.
+    /// `triggeredAt` is the time of the key press, used to log latencies.
     func toggle(triggeredAt: EventTime) {
         if panel.isVisible {
             hide()
@@ -22,23 +27,67 @@ final class OverlayController {
     }
 
     func show(triggeredAt: EventTime) {
-        guard let screen = screenUnderMouse() ?? NSScreen.main else { return }
-        panel.setFrame(screen.frame, display: false)
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(panel.overlayView)
-        panel.displayIfNeeded()
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        let pid = app.processIdentifier
+        let geometry = ScreenGeometry.current()
+        session += 1
+        let session = session
 
-        let latency = (GetCurrentEventTime() - triggeredAt) * 1000
-        Log.perf.info("overlay shown \(latency, format: .fixed(precision: 1)) ms after key press")
+        queue.async {
+            let focused = AX.focusedWindow(pid: pid)
+            let screen = focused.flatMap { geometry.screen(containing: $0.frame) }
+
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard session == self.session else { return }
+                    self.present(on: screen, geometry: geometry, triggeredAt: triggeredAt)
+                }
+            }
+
+            guard let (window, frame) = focused else { return }
+            let visibleArea = screen.map { frame.intersection($0.axFrame) } ?? frame
+            let result = ElementCollector().collect(window: window, visibleArea: visibleArea)
+
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard session == self.session else { return }
+                    self.targets = result.targets
+                    let latency = Self.milliseconds(since: triggeredAt)
+                    Log.perf.info("""
+                        \(app.bundleIdentifier ?? "?", privacy: .public): \(result.targets.count) targets, \
+                        \(result.visited) elements, \(result.requests) requests in \
+                        \(result.milliseconds, format: .fixed(precision: 1)) ms; \
+                        done \(latency, format: .fixed(precision: 1)) ms after key press
+                        """)
+                }
+            }
+        }
     }
 
     func hide() {
+        session += 1
+        targets = []
         guard panel.isVisible else { return }
         panel.orderOut(nil)
+    }
+
+    private func present(on screen: ScreenGeometry.Screen?, geometry: ScreenGeometry, triggeredAt: EventTime) {
+        let frame = screen?.cocoaFrame ?? screenUnderMouse()?.frame ?? NSScreen.main?.frame
+        guard let frame else { return }
+        panel.setFrame(frame, display: false)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(panel.overlayView)
+        panel.displayIfNeeded()
+        Log.perf.info("overlay shown \(Self.milliseconds(since: triggeredAt), format: .fixed(precision: 1)) ms after key press")
     }
 
     private func screenUnderMouse() -> NSScreen? {
         let location = NSEvent.mouseLocation
         return NSScreen.screens.first { NSMouseInRect(location, $0.frame, false) }
+    }
+
+    private static func milliseconds(since time: EventTime) -> Double {
+        (GetCurrentEventTime() - time) * 1000
     }
 }

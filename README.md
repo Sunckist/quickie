@@ -13,3 +13,13 @@ open build/Quickie.app
 
 Quickie needs Accessibility access (System Settings → Privacy & Security → Accessibility).
 Signing with the same certificate keeps that permission across rebuilds.
+
+## Measure
+
+```sh
+scripts/logs.sh   # timings of each activation of the overlay
+build/Quickie.app/Contents/MacOS/Quickie --bench com.apple.finder 10
+```
+
+`--bench` walks the focused window of a running app and prints the time of each walk.
+The terminal running it needs Accessibility access.

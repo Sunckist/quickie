@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
     private let overlay = OverlayController()
     private var hotKey: HotKey?
+    private let activator = AccessibilityActivator()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setUpStatusItem()
@@ -51,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func onPermissionGranted() {
         permissionTimer?.invalidate()
         permissionTimer = nil
+        AX.setGlobalMessagingTimeout()
+        activator.start()
         updatePermissionMenuItem(granted: true)
         Log.app.notice("Accessibility permission granted")
     }
