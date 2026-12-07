@@ -34,10 +34,11 @@ final class OverlayController {
     private var hintsAreFresh = false
     /// A label selected before the walk was done, to click when it is.
     private var pendingLabel: String?
+    private var pendingClick = ClickKind.left
 
     init() {
         panel.overlayView.onCancel = { [weak self] in self?.hide() }
-        panel.overlayView.onSelect = { [weak self] hint in self?.select(hint) }
+        panel.overlayView.onSelect = { [weak self] hint, kind in self?.select(hint, kind) }
         panel.onResignKey = { [weak self] in
             guard let self, self.pendingLabel == nil else { return }
             self.hide()
@@ -190,7 +191,7 @@ final class OverlayController {
         if let label = pendingLabel {
             hide()
             if let hint = hints.first(where: { $0.label == label }) {
-                click(hint)
+                click(hint, pendingClick)
             } else {
                 Log.app.notice("label \(label, privacy: .public) is gone after the walk")
             }
@@ -202,20 +203,21 @@ final class OverlayController {
         panel.overlayView.displayIfNeeded()
     }
 
-    private func select(_ hint: Hint) {
+    private func select(_ hint: Hint, _ kind: ClickKind) {
         if hintsAreFresh {
             hide()
-            click(hint)
+            click(hint, kind)
         } else {
             // Wait for the walk: the cached hint may be stale. The label finds the element again.
             pendingLabel = hint.label
+            pendingClick = kind
             closePanel()
         }
     }
 
-    private func click(_ hint: Hint) {
+    private func click(_ hint: Hint, _ kind: ClickKind) {
         let frame = hint.target.frame
-        Clicker.leftClick(at: CGPoint(x: frame.midX, y: frame.midY))
+        Clicker.click(kind, at: CGPoint(x: frame.midX, y: frame.midY))
     }
 
     /// The name an app's labels are stored under.

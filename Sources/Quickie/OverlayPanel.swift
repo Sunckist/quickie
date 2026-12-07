@@ -38,8 +38,8 @@ final class OverlayPanel: NSPanel {
 final class OverlayView: NSView {
     /// Called for Escape.
     var onCancel: (() -> Void)?
-    /// Called when a full label has been typed.
-    var onSelect: ((Hint) -> Void)?
+    /// Called when a full label has been typed: a right click if Shift was held for its last letter.
+    var onSelect: ((Hint, ClickKind) -> Void)?
 
     private(set) var hints: [Hint] = []
     private var typed = ""
@@ -98,7 +98,7 @@ final class OverlayView: NSView {
             let matches = hints.filter { $0.label.hasPrefix(candidate) }
             guard !matches.isEmpty else { return }
             if matches.count == 1, matches[0].label == candidate {
-                onSelect?(matches[0])
+                onSelect?(matches[0], event.modifierFlags.contains(.shift) ? .right : .left)
                 return
             }
             typed = candidate
