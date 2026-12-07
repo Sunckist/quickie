@@ -33,26 +33,28 @@ struct CollectResult: Sendable {
 /// - web content is fetched with one search-predicate request instead of walking the DOM tree,
 /// - elements outside the visible area are skipped along with their subtrees.
 ///
-/// Each target gets a key that stays the same as long as the element does: the path from the window
-/// and a last step naming the element itself. Path steps hold only role, identifier and index among
-/// siblings with the same role and identifier, because the titles of containers name the document or
-/// view (the window, a web area, Slack's channel), and would change every label with it. The last step
-/// adds the element's title or description and counts siblings by that name instead. Web elements are
-/// named by DOM id, URL or name after the path to their web area, since the search-predicate request
-/// returns them without a path.
+/// Each target gets a key that stays the same as long as the element does. A named element (by
+/// identifier, title, description or help) is keyed by role and name, with an index for equal names,
+/// so it keeps its label when the window's layout changes around it. An unnamed element is keyed by its
+/// path from the window, where each step holds only role, identifier and index among siblings with the
+/// same role and identifier: the titles of containers name the document or view (the window, a web
+/// area, Slack's channel) and would change every label with it. Web elements are keyed by DOM id, URL
+/// or name, since the search-predicate request returns them without a path.
 ///
 /// Not thread-safe: use one collector per walk.
 final class ElementCollector {
     /// Fetched in one request per element; the names cost no extra round trip.
     private static let attributeNames = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute,
-        kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+        kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute,
     ]
     private static let webAttributeNames = attributeNames + [kAXURLAttribute, "AXDOMIdentifier"]
     private static let maxNameLength = 40
     private static let maxDepth = 128
 
     private var targets: [HintTarget] = []
+    /// Named elements visited so far per role and name, for the index in their keys.
+    private var namedCounts: [String: Int] = [:]
     private var visited = 0
     private var requests = 0
 
@@ -61,6 +63,7 @@ final class ElementCollector {
     func collect(window: AXRef?, windowArea: CGRect, pid: pid_t, screenArea: CGRect) -> CollectResult {
         let start = ContinuousClock.now
         targets = []
+        namedCounts = [:]
         visited = 0
         requests = 0
 
@@ -105,7 +108,13 @@ final class ElementCollector {
 
         let pathStep = Self.step("\(role):\(Self.name(values[4], values[1]))", counts: &siblingCounts)
         let path = "\(parentPath)/\(pathStep)"
-        let key = "\(parentPath)/" + Self.step("\(role)=\(Self.name(values[4], values[5], values[6]))", counts: &siblingCounts)
+        // Named elements are keyed by role and name alone, so they keep their label when the window's
+        // layout changes around them, as when IntelliJ opens a tool window. The index separates equal
+        // names, in walk order. Unnamed elements fall back to their path.
+        let name = Self.name(values[4], values[5], values[6], values[7])
+        let key = name.isEmpty
+            ? "\(parentPath)/" + Self.step("\(role)=", counts: &siblingCounts)
+            : "named/" + Self.step("\(role)=\(name)", counts: &namedCounts)
 
         let frame: CGRect = {
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { return .null }
@@ -118,7 +127,7 @@ final class ElementCollector {
         if hasFrame && !frame.intersects(clip) { return Visit() }
 
         if role == "AXWebArea",
-           let found = collectWebArea(element, frame: hasFrame ? frame.intersection(clip) : clip, path: path) {
+           let found = collectWebArea(element, frame: hasFrame ? frame.intersection(clip) : clip) {
             return Visit(found: found)
         }
 
@@ -241,7 +250,7 @@ final class ElementCollector {
 
     /// Fetches the controls and links of a web area with one search-predicate request.
     /// Returns nil when the web area does not support it, so the caller walks it instead.
-    private func collectWebArea(_ webArea: AXUIElement, frame visibleFrame: CGRect, path: String) -> Int? {
+    private func collectWebArea(_ webArea: AXUIElement, frame visibleFrame: CGRect) -> Int? {
         let query: [String: Any] = [
             "AXSearchKey": [
                 "AXButtonSearchKey", "AXCheckBoxSearchKey", "AXControlSearchKey", "AXLinkSearchKey",
@@ -265,7 +274,7 @@ final class ElementCollector {
             guard let role = values[0] as? String, !Roles.notClickableOnWeb.contains(role) else { continue }
 
             // DOM id, link target, then the visible name; the index separates equal ones.
-            let step = Self.step("\(role)=\(Self.name(values[8], values[7], values[5], values[6]))", counts: &counts)
+            let step = Self.step("\(role)=\(Self.name(values[9], values[8], values[5], values[6]))", counts: &counts)
 
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { continue }
             let frame = CGRect(origin: origin, size: size)
@@ -273,7 +282,7 @@ final class ElementCollector {
             if Roles.textInputs.contains(role) && !isEditable(element) { continue }
             let visible = frame.intersection(visibleFrame)
             targets.append(HintTarget(
-                element: AXRef(element: element), role: role, frame: visible, key: "\(path)>\(step)",
+                element: AXRef(element: element), role: role, frame: visible, key: "web/\(step)",
                 textFrame: Self.isWide(visible) ? webTextFrame(of: element, frame: visible) : nil
             ))
             found += 1
