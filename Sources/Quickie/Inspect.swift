@@ -59,7 +59,19 @@ enum Inspect {
 
         print("\(label): \(target.role) at \(target.frame)\nkey: \(key)\n")
         printDetails(of: target.element.element)
+        printAncestors(of: target.element.element)
+        printSiblings(of: target.element.element)
         return 0
+    }
+
+    private static func printAncestors(of start: AXUIElement) {
+        print("\nancestors, nearest first:")
+        var element: AXUIElement? = AX.attribute(start, kAXParentAttribute).map { $0 as! AXUIElement }
+        while let current = element {
+            print("  " + summary(of: current))
+            if AX.attribute(current, kAXRoleAttribute) as? String == "AXApplication" { break }
+            element = AX.attribute(current, kAXParentAttribute).map { $0 as! AXUIElement }
+        }
     }
 
     private static func inspectMouse() -> Int32 {
@@ -81,13 +93,7 @@ enum Inspect {
 
         print("element at \(Int(point.x)),\(Int(point.y)):\n")
         printDetails(of: hit)
-        print("\nancestors, nearest first:")
-        var element: AXUIElement? = AX.attribute(hit, kAXParentAttribute).map { $0 as! AXUIElement }
-        while let current = element {
-            print("  " + summary(of: current))
-            if AX.attribute(current, kAXRoleAttribute) as? String == "AXApplication" { break }
-            element = AX.attribute(current, kAXParentAttribute).map { $0 as! AXUIElement }
-        }
+        printAncestors(of: hit)
         print("\nchildren:")
         for child in AX.attribute(hit, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
             print("  " + summary(of: child))
@@ -180,7 +186,26 @@ enum Inspect {
 
         var parameterized: CFArray?
         AXUIElementCopyParameterizedAttributeNames(element, &parameterized)
-        print("parameterized attributes: \((parameterized as? [String] ?? []).joined(separator: ", "))")
+        let parameterizedNames = parameterized as? [String] ?? []
+        print("parameterized attributes: \(parameterizedNames.joined(separator: ", "))")
+
+        // The text's font and colors, which can tell a title from a tab.
+        if parameterizedNames.contains("AXAttributedStringForRange"),
+           let text = AX.attribute(element, kAXValueAttribute) as? String, !text.isEmpty {
+            var range = CFRange(location: 0, length: (text as NSString).length)
+            if let rangeValue = AXValueCreate(.cfRange, &range),
+               let attributed = AX.parameterizedAttribute(element, "AXAttributedStringForRange", rangeValue) {
+                print("attributed string: \(String(describing: attributed).replacingOccurrences(of: "\n", with: " "))")
+            }
+        }
+    }
+
+    private static func printSiblings(of element: AXUIElement) {
+        guard let parent = AX.attribute(element, kAXParentAttribute) else { return }
+        print("\nsiblings, the element marked with >:")
+        for sibling in AX.elements(parent as! AXUIElement, kAXChildrenAttribute) {
+            print((CFEqual(sibling, element) ? "> " : "  ") + summary(of: sibling))
+        }
     }
 
     private static func describe(_ value: AnyObject?) -> String {
