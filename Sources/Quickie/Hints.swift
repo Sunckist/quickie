@@ -26,9 +26,12 @@ struct Hint {
 }
 
 enum HintBuilder {
-    /// Labels the targets in reading order, top to bottom and left to right. Targets with the same
-    /// frame, such as a link and the button inside it, get one label. Targets past the capacity are dropped.
-    static func hints(for targets: [HintTarget], toView: (CGRect) -> CGRect) -> [Hint] {
+    /// Labels the targets with `labels`, which returns one label per key (see LabelStore).
+    /// Targets with the same frame, such as a link and the button inside it, get one label.
+    /// They are passed in reading order, so an app's first labels run top to bottom and left to right.
+    static func hints(
+        for targets: [HintTarget], labels: ([String]) -> [String?], toView: (CGRect) -> CGRect
+    ) -> [Hint] {
         var seenFrames = Set<FrameKey>()
         let unique = targets.filter { seenFrames.insert(FrameKey($0.frame)).inserted }
         let ordered = unique.sorted { a, b in
@@ -36,10 +39,11 @@ enum HintBuilder {
             return a.frame.minX < b.frame.minX
         }
         if ordered.count > LabelAlphabet.capacity {
-            Log.app.notice("\(ordered.count) targets, only the first \(LabelAlphabet.capacity) get labels")
+            Log.app.notice("\(ordered.count) targets, only \(LabelAlphabet.capacity) get labels")
         }
-        return ordered.prefix(LabelAlphabet.capacity).enumerated().map { index, target in
-            Hint(target: target, label: LabelAlphabet.label(at: index), viewFrame: toView(target.frame))
+        let assigned = labels(ordered.map(\.key))
+        return zip(ordered, assigned).compactMap { target, label in
+            label.map { Hint(target: target, label: $0, viewFrame: toView(target.frame)) }
         }
     }
 

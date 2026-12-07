@@ -6,6 +6,9 @@ struct HintTarget: Sendable {
     let role: String
     /// The visible part of the element, in AX coordinates.
     let frame: CGRect
+    /// Identifies the element across activations, for stable labels. Built from the element's
+    /// place in the window, see ElementCollector.
+    let key: String
 }
 
 struct CollectResult: Sendable {
@@ -27,9 +30,21 @@ struct CollectResult: Sendable {
 /// - web content is fetched with one search-predicate request instead of walking the DOM tree,
 /// - elements outside the visible area are skipped along with their subtrees.
 ///
+/// Each target gets a key that stays the same as long as the element does. It is the path from the
+/// window, where each step is the element's role, its identifier, title or description, and its
+/// index among siblings with the same role and name. Web elements use their DOM id or URL instead
+/// of a path, since the search-predicate request returns them without one. Window titles are left
+/// out because they name the document, so all windows of an app share their labels.
+///
 /// Not thread-safe: use one collector per walk.
 final class ElementCollector {
-    private static let attributeNames = [kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute]
+    /// Fetched in one request per element; the names cost no extra round trip.
+    private static let attributeNames = [
+        kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute,
+        kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+    ]
+    private static let webAttributeNames = attributeNames + [kAXURLAttribute, "AXDOMIdentifier"]
+    private static let maxNameLength = 40
     private static let maxDepth = 128
 
     private var targets: [HintTarget] = []
@@ -43,7 +58,8 @@ final class ElementCollector {
         visited = 0
         requests = 0
 
-        _ = visit(window.element, clip: visibleArea, depth: 0)
+        var siblingCounts: [String: Int] = [:]
+        _ = visit(window.element, clip: visibleArea, path: "", siblingCounts: &siblingCounts, depth: 0)
 
         let elapsed = ContinuousClock.now - start
         let milliseconds = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000
@@ -51,13 +67,26 @@ final class ElementCollector {
     }
 
     /// Returns the number of targets found in the subtree of `element`, itself included.
-    private func visit(_ element: AXUIElement, clip: CGRect, depth: Int) -> Int {
+    /// `siblingCounts` counts the siblings visited so far per role and name, for the key's index.
+    private func visit(
+        _ element: AXUIElement, clip: CGRect, path parentPath: String, siblingCounts: inout [String: Int], depth: Int
+    ) -> Int {
         guard depth < Self.maxDepth else { return 0 }
 
         let values = AX.attributes(element, Self.attributeNames)
         requests += 1
         visited += 1
         guard let role = values[0] as? String else { return 0 }
+
+        // The window is named by identifier or subrole only: its title changes with the document.
+        let name = depth == 0
+            ? Self.name(values[4], values[1])
+            : Self.name(values[4], values[5], values[6])
+        let step = "\(role):\(name)"
+        let index = siblingCounts[step, default: 0]
+        siblingCounts[step] = index + 1
+        let path = "\(parentPath)/\(step)[\(index)]"
+
         let frame: CGRect = {
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { return .null }
             return CGRect(origin: origin, size: size)
@@ -68,7 +97,8 @@ final class ElementCollector {
         let hasFrame = !frame.isNull && !frame.isEmpty
         if hasFrame && !frame.intersects(clip) { return 0 }
 
-        if role == "AXWebArea", let found = collectWebArea(element, frame: hasFrame ? frame.intersection(clip) : clip) {
+        if role == "AXWebArea",
+           let found = collectWebArea(element, frame: hasFrame ? frame.intersection(clip) : clip, path: path) {
             return found
         }
 
@@ -78,16 +108,28 @@ final class ElementCollector {
             let childAttribute = Roles.withVisibleRows.contains(role) ? kAXVisibleRowsAttribute : kAXChildrenAttribute
             let children = AX.elements(element, childAttribute)
             requests += 1
+            var childCounts: [String: Int] = [:]
             for child in children {
-                found += visit(child, clip: childClip, depth: depth + 1)
+                found += visit(child, clip: childClip, path: path, siblingCounts: &childCounts, depth: depth + 1)
             }
         }
 
         if hasFrame && isClickable(element, role: role, clickableDescendants: found) {
-            targets.append(HintTarget(element: AXRef(element: element), role: role, frame: frame.intersection(clip)))
+            targets.append(HintTarget(element: AXRef(element: element), role: role, frame: frame.intersection(clip), key: path))
             found += 1
         }
         return found
+    }
+
+    /// The first non-empty string among `values`, shortened; empty if there is none.
+    private static func name(_ values: AnyObject?...) -> String {
+        for value in values {
+            let string = (value as? String) ?? (value as? URL)?.absoluteString
+            if let string, !string.isEmpty {
+                return String(string.prefix(maxNameLength))
+            }
+        }
+        return ""
     }
 
     private func isClickable(_ element: AXUIElement, role: String, clickableDescendants: Int) -> Bool {
@@ -101,7 +143,7 @@ final class ElementCollector {
 
     /// Fetches the controls and links of a web area with one search-predicate request.
     /// Returns nil when the web area does not support it, so the caller walks it instead.
-    private func collectWebArea(_ webArea: AXUIElement, frame visibleFrame: CGRect) -> Int? {
+    private func collectWebArea(_ webArea: AXUIElement, frame visibleFrame: CGRect, path: String) -> Int? {
         let query: [String: Any] = [
             "AXSearchKey": [
                 "AXButtonSearchKey", "AXCheckBoxSearchKey", "AXControlSearchKey", "AXLinkSearchKey",
@@ -117,15 +159,25 @@ final class ElementCollector {
                 as? [AXUIElement] else { return nil }
 
         var found = 0
+        var counts: [String: Int] = [:]
         for element in elements {
-            let values = AX.attributes(element, Self.attributeNames)
+            let values = AX.attributes(element, Self.webAttributeNames)
             requests += 1
             visited += 1
-            guard let role = values[0] as? String,
-                  let origin = AX.point(values[2]), let size = AX.size(values[3]) else { continue }
+            guard let role = values[0] as? String else { continue }
+
+            // DOM id, link target, then the visible name; the index separates equal ones.
+            let step = "\(role):\(Self.name(values[8], values[7], values[5], values[6]))"
+            let index = counts[step, default: 0]
+            counts[step] = index + 1
+
+            guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { continue }
             let frame = CGRect(origin: origin, size: size)
             guard !frame.isEmpty, frame.intersects(visibleFrame) else { continue }
-            targets.append(HintTarget(element: AXRef(element: element), role: role, frame: frame.intersection(visibleFrame)))
+            targets.append(HintTarget(
+                element: AXRef(element: element), role: role, frame: frame.intersection(visibleFrame),
+                key: "\(path)>\(step)[\(index)]"
+            ))
             found += 1
         }
         return found

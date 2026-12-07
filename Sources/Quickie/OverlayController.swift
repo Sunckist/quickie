@@ -10,6 +10,7 @@ final class OverlayController {
     private let queue = DispatchQueue(label: "quickie.collect", qos: .userInteractive)
     /// Identifies the current activation, so results of an earlier one are dropped.
     private var session = 0
+    private let labelStore = LabelStore()
 
     init() {
         panel.overlayView.onCancel = { [weak self] in self?.hide() }
@@ -52,7 +53,7 @@ final class OverlayController {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard session == self.session else { return }
-                    self.showHints(for: result.targets, geometry: geometry)
+                    self.showHints(for: result.targets, app: Self.storeName(app), geometry: geometry)
                     let latency = Self.milliseconds(since: triggeredAt)
                     Log.perf.info("""
                         \(app.bundleIdentifier ?? "?", privacy: .public): \(result.targets.count) targets, \
@@ -72,11 +73,13 @@ final class OverlayController {
         panel.overlayView.setHints([])
     }
 
-    private func showHints(for targets: [HintTarget], geometry: ScreenGeometry) {
+    private func showHints(for targets: [HintTarget], app: String, geometry: ScreenGeometry) {
         let origin = panel.frame.origin
-        let hints = HintBuilder.hints(for: targets) { axRect in
-            geometry.toCocoa(axRect).offsetBy(dx: -origin.x, dy: -origin.y)
-        }
+        let hints = HintBuilder.hints(
+            for: targets,
+            labels: { labelStore.labels(for: $0, app: app) },
+            toView: { geometry.toCocoa($0).offsetBy(dx: -origin.x, dy: -origin.y) }
+        )
         panel.overlayView.setHints(hints)
         panel.overlayView.displayIfNeeded()
     }
@@ -95,6 +98,11 @@ final class OverlayController {
         panel.makeFirstResponder(panel.overlayView)
         panel.displayIfNeeded()
         Log.perf.info("overlay shown \(Self.milliseconds(since: triggeredAt), format: .fixed(precision: 1)) ms after key press")
+    }
+
+    /// The name an app's labels are stored under.
+    private static func storeName(_ app: NSRunningApplication) -> String {
+        app.bundleIdentifier ?? app.executableURL?.lastPathComponent ?? "pid-\(app.processIdentifier)"
     }
 
     private func screenUnderMouse() -> NSScreen? {
