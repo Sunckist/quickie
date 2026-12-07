@@ -10,10 +10,10 @@ final class OverlayController {
     private let queue = DispatchQueue(label: "quickie.collect", qos: .userInteractive)
     /// Identifies the current activation, so results of an earlier one are dropped.
     private var session = 0
-    private var targets: [HintTarget] = []
 
     init() {
         panel.overlayView.onCancel = { [weak self] in self?.hide() }
+        panel.overlayView.onSelect = { [weak self] hint in self?.select(hint) }
         panel.onResignKey = { [weak self] in self?.hide() }
     }
 
@@ -52,7 +52,7 @@ final class OverlayController {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard session == self.session else { return }
-                    self.targets = result.targets
+                    self.showHints(for: result.targets, geometry: geometry)
                     let latency = Self.milliseconds(since: triggeredAt)
                     Log.perf.info("""
                         \(app.bundleIdentifier ?? "?", privacy: .public): \(result.targets.count) targets, \
@@ -67,9 +67,24 @@ final class OverlayController {
 
     func hide() {
         session += 1
-        targets = []
         guard panel.isVisible else { return }
         panel.orderOut(nil)
+        panel.overlayView.setHints([])
+    }
+
+    private func showHints(for targets: [HintTarget], geometry: ScreenGeometry) {
+        let origin = panel.frame.origin
+        let hints = HintBuilder.hints(for: targets) { axRect in
+            geometry.toCocoa(axRect).offsetBy(dx: -origin.x, dy: -origin.y)
+        }
+        panel.overlayView.setHints(hints)
+        panel.overlayView.displayIfNeeded()
+    }
+
+    private func select(_ hint: Hint) {
+        hide()
+        let frame = hint.target.frame
+        Clicker.leftClick(at: CGPoint(x: frame.midX, y: frame.midY))
     }
 
     private func present(on screen: ScreenGeometry.Screen?, geometry: ScreenGeometry, triggeredAt: EventTime) {
