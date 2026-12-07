@@ -103,12 +103,11 @@ final class OverlayView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.current?.cgContext.clear(dirtyRect)
-        let size = Self.labelSize
         for hint in hints where hint.label.hasPrefix(typed) {
-            let rect = labelRect(for: hint.viewFrame, size: size)
-            guard rect.intersects(dirtyRect) else { continue }
+            let layout = layout(for: hint.viewFrame)
+            guard layout.bounds.intersects(dirtyRect) else { continue }
 
-            let path = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
+            let path = Self.bubble(layout)
             Self.background.setFill()
             path.fill()
             Self.border.setStroke()
@@ -119,20 +118,87 @@ final class OverlayView: NSView {
                 .font: Self.font, .foregroundColor: Self.textColor,
             ])
             text.addAttribute(.foregroundColor, value: Self.typedColor, range: NSRange(location: 0, length: typed.count))
-            text.draw(at: NSPoint(x: rect.minX + Self.padding.width, y: rect.minY + Self.padding.height))
+            text.draw(at: NSPoint(x: layout.rect.minX + Self.padding.width, y: layout.rect.minY + Self.padding.height))
         }
     }
 
-    /// Small elements get their label centered; wide or tall ones at their left or top edge,
-    /// so the label stays next to the element's content.
-    private func labelRect(for frame: CGRect, size: NSSize) -> NSRect {
-        let x = frame.width > 120 ? frame.minX + 4 : frame.midX - size.width / 2
-        let y = frame.height > 40 ? frame.maxY - 4 - size.height : frame.midY - size.height / 2
+    private struct LabelLayout {
+        /// The label without its arrow.
+        let rect: NSRect
+        /// Where the arrow points: on the element's edge.
+        let tip: NSPoint
+        let pointsUp: Bool
+
+        /// The label with its arrow and border. The arrow lies within the label's width.
+        var bounds: NSRect {
+            let minY = min(rect.minY, tip.y)
+            let maxY = max(rect.maxY, tip.y)
+            return NSRect(x: rect.minX, y: minY, width: rect.width, height: maxY - minY).insetBy(dx: -1, dy: -1)
+        }
+    }
+
+    private static let arrowHeight: CGFloat = 4
+    private static let arrowHalfWidth: CGFloat = 4
+    private static let cornerRadius: CGFloat = 3
+    /// Taller elements, such as text areas, get their label inside near the top edge,
+    /// where it stays close to their content.
+    private static let tallElementHeight: CGFloat = 80
+
+    /// Places the label centered below the element, its arrow pointing up at the bottom edge.
+    /// At the bottom of the screen it goes above the element, pointing down.
+    private func layout(for frame: CGRect) -> LabelLayout {
+        let size = Self.labelSize
+        let arrow = Self.arrowHeight
+        var x = frame.midX - size.width / 2
+        // Keep labels of elements at the left or right screen edge on screen.
+        x = min(max(x, bounds.minX), bounds.maxX - size.width)
+
+        let tip: NSPoint
+        let y: CGFloat
+        let pointsUp: Bool
+        if frame.height > Self.tallElementHeight {
+            tip = NSPoint(x: frame.midX, y: frame.maxY - 2)
+            y = tip.y - arrow - size.height
+            pointsUp = true
+        } else if frame.minY - arrow - size.height >= bounds.minY {
+            tip = NSPoint(x: frame.midX, y: frame.minY)
+            y = tip.y - arrow - size.height
+            pointsUp = true
+        } else {
+            tip = NSPoint(x: frame.midX, y: frame.maxY)
+            y = tip.y + arrow
+            pointsUp = false
+        }
+
         let rect = NSRect(x: x, y: y, width: size.width, height: size.height)
-        // Keep labels of elements at the screen edge on screen.
-        return rect.offsetBy(
-            dx: max(0, bounds.minX - rect.minX) - max(0, rect.maxX - bounds.maxX),
-            dy: max(0, bounds.minY - rect.minY) - max(0, rect.maxY - bounds.maxY)
-        )
+        // The arrow stays on the straight part of the edge, even when the label was moved on screen.
+        let inset = Self.cornerRadius + Self.arrowHalfWidth
+        let tipX = min(max(tip.x, rect.minX + inset), rect.maxX - inset)
+        return LabelLayout(rect: rect, tip: NSPoint(x: tipX, y: tip.y), pointsUp: pointsUp)
+    }
+
+    /// The outline of a label: a rounded rectangle with an arrow on its top or bottom edge.
+    private static func bubble(_ layout: LabelLayout) -> NSBezierPath {
+        let r = layout.rect
+        let tip = layout.tip
+        let w = arrowHalfWidth
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: r.minX, y: r.midY))
+        path.appendArc(from: NSPoint(x: r.minX, y: r.maxY), to: NSPoint(x: r.maxX, y: r.maxY), radius: cornerRadius)
+        if layout.pointsUp {
+            path.line(to: NSPoint(x: tip.x - w, y: r.maxY))
+            path.line(to: tip)
+            path.line(to: NSPoint(x: tip.x + w, y: r.maxY))
+        }
+        path.appendArc(from: NSPoint(x: r.maxX, y: r.maxY), to: NSPoint(x: r.maxX, y: r.minY), radius: cornerRadius)
+        path.appendArc(from: NSPoint(x: r.maxX, y: r.minY), to: NSPoint(x: r.minX, y: r.minY), radius: cornerRadius)
+        if !layout.pointsUp {
+            path.line(to: NSPoint(x: tip.x + w, y: r.minY))
+            path.line(to: tip)
+            path.line(to: NSPoint(x: tip.x - w, y: r.minY))
+        }
+        path.appendArc(from: NSPoint(x: r.minX, y: r.minY), to: NSPoint(x: r.minX, y: r.maxY), radius: cornerRadius)
+        path.close()
+        return path
     }
 }
