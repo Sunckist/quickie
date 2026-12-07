@@ -51,10 +51,10 @@ final class OverlayView: NSView {
     private static let typedColor = NSColor.black.withAlphaComponent(0.35)
     private static let background = NSColor(calibratedRed: 1, green: 0.85, blue: 0.25, alpha: 1)
     private static let border = NSColor.black.withAlphaComponent(0.4)
-    private static let padding = NSSize(width: 5, height: 2.5)
+    private static let padding = NSSize(width: 4, height: 2.5)
     /// Labels are capital letters only, so their height is the cap height, not the full line height.
     private static let labelHeight = ceil(font.capHeight + 2 * padding.height)
-    private static let minLabelWidth = ceil(labelHeight * 1.6)
+    private static let minLabelWidth = ceil(labelHeight * 1.45)
     /// The font is proportional, so each label has its own width.
     private static var labelWidths: [String: CGFloat] = [:]
 
