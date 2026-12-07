@@ -49,8 +49,9 @@ final class ElementCollector {
         kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute,
     ]
     /// Java's tool window tabs, as in IntelliJ, are static text without actions; only having
-    /// AXSelected tells them from plain text.
-    private static let walkAttributeNames = attributeNames + [kAXSelectedAttribute]
+    /// AXSelected tells them from plain text. Java's text fields say whether they are editable in
+    /// AXEdited.
+    private static let walkAttributeNames = attributeNames + [kAXSelectedAttribute, "AXEdited"]
     private static let webAttributeNames = attributeNames + [kAXURLAttribute, "AXDOMIdentifier"]
     private static let maxNameLength = 40
     private static let maxDepth = 128
@@ -150,7 +151,10 @@ final class ElementCollector {
         }
 
         // Java reports components it does not show at the screen origin; nothing real sits exactly there.
-        if hasFrame && frame.origin != .zero && isClickable(element, role: role, selectable: values[8] != nil, clickableDescendants: result.found) {
+        if hasFrame && frame.origin != .zero && isClickable(
+            element, role: role, selectable: values[8] != nil, edited: values[9] as? Bool,
+            clickableDescendants: result.found
+        ) {
             let visible = frame.intersection(clip)
             targets.append(HintTarget(
                 element: AXRef(element: element), role: role, frame: visible, key: key,
@@ -181,8 +185,9 @@ final class ElementCollector {
 
     /// Read-only text fields, which Java apps such as IntelliJ use for selectable labels, are not
     /// worth a label; native apps report such labels as static text. Java reports their value as
-    /// settable all the same, but gives them no actions at all, where editable fields have at least
-    /// AXShowMenu for their cut, copy and paste menu.
+    /// settable all the same, and gives them no actions, but says in AXEdited that they are not
+    /// editable. Other apps' editable fields have at least AXShowMenu for their cut, copy and paste
+    /// menu.
     private func isEditable(_ element: AXUIElement) -> Bool {
         requests += 1
         return !AX.actionNames(element).isEmpty
@@ -254,8 +259,10 @@ final class ElementCollector {
         return ""
     }
 
-    private func isClickable(_ element: AXUIElement, role: String, selectable: Bool, clickableDescendants: Int) -> Bool {
-        if Roles.textInputs.contains(role) { return isEditable(element) }
+    private func isClickable(
+        _ element: AXUIElement, role: String, selectable: Bool, edited: Bool?, clickableDescendants: Int
+    ) -> Bool {
+        if Roles.textInputs.contains(role) { return edited ?? isEditable(element) }
         if role == kAXStaticTextRole && selectable { return true }
         if Roles.clickable.contains(role) { return true }
         if Roles.notClickable.contains(role) { return false }
