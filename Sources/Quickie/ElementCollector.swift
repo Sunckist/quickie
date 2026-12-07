@@ -140,7 +140,7 @@ final class ElementCollector {
         if !Roles.leaves.contains(role) {
             let childClip = hasFrame && Roles.clipping.contains(role) ? clip.intersection(frame) : clip
             var childCounts: [String: Int] = [:]
-            for child in children(of: element, role: role) {
+            for child in children(of: element, role: role, clip: childClip) {
                 let childVisit = visit(child, clip: childClip, path: path, siblingCounts: &childCounts, depth: depth + 1)
                 result.found += childVisit.found
                 if result.textFrame == nil, let text = childVisit.textFrame, childVisit.textLevel < Self.maxTextDepth {
@@ -168,11 +168,13 @@ final class ElementCollector {
     /// The children worth visiting: the visible rows of tables, and the visible children of tab groups.
     /// Java tab groups, as in IntelliJ's editor, list their tabs among the children as dead elements
     /// that answer no request, and the live tabs only among the visible children. Apps without
-    /// visible children for a tab group get its children.
-    private func children(of element: AXUIElement, role: String) -> [AXUIElement] {
+    /// visible children for a tab group get its children. Java tables and trees, as in IntelliJ's Git
+    /// log, list no visible rows; see rows(of:within:).
+    private func children(of element: AXUIElement, role: String, clip: CGRect) -> [AXUIElement] {
         requests += 1
         if Roles.withVisibleRows.contains(role) {
-            return AX.elements(element, kAXVisibleRowsAttribute)
+            let rows = AX.elements(element, kAXVisibleRowsAttribute)
+            return rows.isEmpty ? self.rows(of: element, within: clip) : rows
         }
         if role == kAXTabGroupRole, let visible = AX.attribute(element, kAXVisibleChildrenAttribute) as? [AXUIElement] {
             return visible
@@ -181,6 +183,37 @@ final class ElementCollector {
             requests += 1
         }
         return AX.elements(element, kAXChildrenAttribute)
+    }
+
+    /// The rows of `element` within `clip`. All rows can number in the thousands, but they are in
+    /// order from top to bottom, so a binary search on their frames finds the first visible one.
+    /// Java's visible children are no help: in a table they are the visible cells, whose frames are
+    /// wrong.
+    private func rows(of element: AXUIElement, within clip: CGRect) -> [AXUIElement] {
+        requests += 1
+        let rows = AX.elements(element, kAXRowsAttribute)
+        func frame(_ index: Int) -> CGRect? {
+            requests += 1
+            let values = AX.attributes(rows[index], [kAXPositionAttribute, kAXSizeAttribute])
+            guard let origin = AX.point(values[0]), let size = AX.size(values[1]) else { return nil }
+            return CGRect(origin: origin, size: size)
+        }
+
+        var first = 0
+        var end = rows.count
+        while first < end {
+            let middle = (first + end) / 2
+            if let frame = frame(middle), frame.maxY <= clip.minY {
+                first = middle + 1
+            } else {
+                end = middle
+            }
+        }
+        end = first
+        while end < rows.count, let frame = frame(end), frame.minY < clip.maxY {
+            end += 1
+        }
+        return Array(rows[first..<end])
     }
 
     /// Read-only text fields, which Java apps such as IntelliJ use for selectable labels, are not
