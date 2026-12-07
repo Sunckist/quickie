@@ -12,6 +12,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKey: HotKey?
     private var registeredShortcut: Settings.Shortcut?
     private var settingsObserver: NSObjectProtocol?
+    private lazy var settingsWindow = SettingsWindowController { [weak self] recording in
+        guard let self else { return }
+        if recording {
+            // Off while a new hotkey is recorded, so pressing the current one does not open the overlay.
+            self.hotKey?.unregister()
+            self.hotKey = nil
+            self.registeredShortcut = nil
+        } else {
+            self.registerHotKey()
+        }
+    }
     private let activator = AccessibilityActivator()
     private lazy var focusObserver = FocusObserver { [weak self] app in
         self?.overlay.prewarm(app: app)
@@ -54,6 +65,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissionMenuItem.isEnabled = false
         menu.addItem(permissionMenuItem)
         menu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
         launchAtLoginMenuItem.target = self
         launchAtLoginMenuItem.action = #selector(toggleLaunchAtLogin)
         menu.addItem(launchAtLoginMenuItem)
@@ -63,6 +77,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu
 
         statusItem = item
+    }
+
+    @objc private func showSettings() {
+        settingsWindow.show()
     }
 
     /// Registers or unregisters Quickie as a login item. macOS may ask for approval in System Settings

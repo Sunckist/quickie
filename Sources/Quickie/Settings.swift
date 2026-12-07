@@ -13,9 +13,18 @@ final class Settings {
         var keyCode: Int
         /// Carbon modifier flags such as cmdKey.
         var modifiers: Int
+        /// The key as shown to the user, such as "F12"; key codes do not say which character
+        /// the keyboard layout puts on a key.
+        var keyName: String
+
+        /// Such as "⌘F12".
+        var description: String {
+            let symbols: [(Int, String)] = [(controlKey, "⌃"), (optionKey, "⌥"), (shiftKey, "⇧"), (cmdKey, "⌘")]
+            return symbols.filter { modifiers & $0.0 != 0 }.map(\.1).joined() + keyName
+        }
     }
 
-    static let defaultHotKey = Shortcut(keyCode: kVK_F12, modifiers: cmdKey)
+    static let defaultHotKey = Shortcut(keyCode: kVK_F12, modifiers: cmdKey, keyName: "F12")
     static let defaultLabelCharacters = "ASDFGHJKLQWERTYUIO"
     static let defaultLabelBackground = NSColor(srgbRed: 1, green: 0.85, blue: 0.25, alpha: 1)
     static let defaultLabelText = NSColor.black
@@ -32,11 +41,13 @@ final class Settings {
         get {
             guard defaults.object(forKey: Keys.hotKeyCode) != nil else { return Self.defaultHotKey }
             return Shortcut(keyCode: defaults.integer(forKey: Keys.hotKeyCode),
-                            modifiers: defaults.integer(forKey: Keys.hotKeyModifiers))
+                            modifiers: defaults.integer(forKey: Keys.hotKeyModifiers),
+                            keyName: defaults.string(forKey: Keys.hotKeyName) ?? "?")
         }
         set {
             defaults.set(newValue.keyCode, forKey: Keys.hotKeyCode)
             defaults.set(newValue.modifiers, forKey: Keys.hotKeyModifiers)
+            defaults.set(newValue.keyName, forKey: Keys.hotKeyName)
             changed()
         }
     }
@@ -96,6 +107,7 @@ final class Settings {
     private enum Keys {
         static let hotKeyCode = "hotKeyCode"
         static let hotKeyModifiers = "hotKeyModifiers"
+        static let hotKeyName = "hotKeyName"
         static let labelCharacters = "labelCharacters"
         static let labelBackground = "labelBackground"
         static let labelText = "labelText"
