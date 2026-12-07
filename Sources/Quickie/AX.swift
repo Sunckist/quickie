@@ -55,6 +55,13 @@ enum AX {
         return value
     }
 
+    /// Whether the attribute can be changed; true when the app does not say.
+    static func isSettable(_ element: AXUIElement, _ name: String) -> Bool {
+        var settable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(element, name as CFString, &settable) == .success else { return true }
+        return settable.boolValue
+    }
+
     @discardableResult
     static func setAttribute(_ element: AXUIElement, _ name: String, _ value: AnyObject) -> AXError {
         AXUIElementSetAttributeValue(element, name as CFString, value)

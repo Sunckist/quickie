@@ -153,6 +153,13 @@ final class ElementCollector {
         return result
     }
 
+    /// Read-only text fields, which Java apps such as IntelliJ use for selectable labels, are not
+    /// worth a label. Native apps report such labels as static text.
+    private func isEditable(_ element: AXUIElement) -> Bool {
+        requests += 1
+        return AX.isSettable(element, kAXValueAttribute)
+    }
+
     private static func isWide(_ frame: CGRect) -> Bool {
         frame.width >= minWideWidth && frame.width >= wideAspectRatio * frame.height
     }
@@ -196,6 +203,7 @@ final class ElementCollector {
     }
 
     private func isClickable(_ element: AXUIElement, role: String, clickableDescendants: Int) -> Bool {
+        if role == kAXTextFieldRole { return isEditable(element) }
         if Roles.clickable.contains(role) { return true }
         if Roles.notClickable.contains(role) { return false }
         // Table rows rarely list actions but select on click; label them unless their cells have targets.
@@ -260,6 +268,7 @@ final class ElementCollector {
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { continue }
             let frame = CGRect(origin: origin, size: size)
             guard !frame.isEmpty, frame.intersects(visibleFrame) else { continue }
+            if role == kAXTextFieldRole && !isEditable(element) { continue }
             let visible = frame.intersection(visibleFrame)
             targets.append(HintTarget(
                 element: AXRef(element: element), role: role, frame: visible, key: "\(path)>\(step)",
