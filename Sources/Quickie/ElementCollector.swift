@@ -154,10 +154,12 @@ final class ElementCollector {
     }
 
     /// Read-only text fields, which Java apps such as IntelliJ use for selectable labels, are not
-    /// worth a label. Native apps report such labels as static text.
+    /// worth a label; native apps report such labels as static text. Java reports their value as
+    /// settable all the same, but gives them no actions at all, where editable fields have at least
+    /// AXShowMenu for their cut, copy and paste menu.
     private func isEditable(_ element: AXUIElement) -> Bool {
         requests += 1
-        return AX.isSettable(element, kAXValueAttribute)
+        return !AX.actionNames(element).isEmpty
     }
 
     private static func isWide(_ frame: CGRect) -> Bool {
@@ -203,7 +205,7 @@ final class ElementCollector {
     }
 
     private func isClickable(_ element: AXUIElement, role: String, clickableDescendants: Int) -> Bool {
-        if role == kAXTextFieldRole { return isEditable(element) }
+        if Roles.textInputs.contains(role) { return isEditable(element) }
         if Roles.clickable.contains(role) { return true }
         if Roles.notClickable.contains(role) { return false }
         // Table rows rarely list actions but select on click; label them unless their cells have targets.
@@ -268,7 +270,7 @@ final class ElementCollector {
             guard let origin = AX.point(values[2]), let size = AX.size(values[3]) else { continue }
             let frame = CGRect(origin: origin, size: size)
             guard !frame.isEmpty, frame.intersects(visibleFrame) else { continue }
-            if role == kAXTextFieldRole && !isEditable(element) { continue }
+            if Roles.textInputs.contains(role) && !isEditable(element) { continue }
             let visible = frame.intersection(visibleFrame)
             targets.append(HintTarget(
                 element: AXRef(element: element), role: role, frame: visible, key: "\(path)>\(step)",
@@ -299,6 +301,9 @@ private enum Roles {
     /// does nothing useful: lists, trees and Slack's message containers. Their rows and controls are
     /// returned on their own.
     static let notClickableOnWeb = notClickable.union(["AXGroup"])
+
+    /// Roles that take text, labeled only when editable.
+    static let textInputs: Set<String> = ["AXTextField", "AXTextArea"]
 
     /// Roles whose children are never worth a request.
     static let leaves: Set<String> = [
