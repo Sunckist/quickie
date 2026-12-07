@@ -50,10 +50,9 @@ final class OverlayView: NSView {
     private static let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
     /// Extra space between letters, in points.
     private static let kern: CGFloat = 0.6
-    private static let textColor = NSColor.black
-    private static let typedColor = NSColor.black.withAlphaComponent(0.35)
-    private static let background = NSColor(calibratedRed: 1, green: 0.85, blue: 0.25, alpha: 1)
     private static let border = NSColor.black.withAlphaComponent(0.4)
+    /// Typed letters are drawn in the text color at this opacity.
+    private static let typedOpacity: CGFloat = 0.35
     private static let padding = NSSize(width: 4, height: 2.5)
     /// Labels are capital letters only, so their height is the cap height, not the full line height.
     private static let labelHeight = ceil(font.capHeight + 2 * padding.height)
@@ -93,7 +92,7 @@ final class OverlayView: NSView {
             needsDisplay = true
         default:
             guard let character = event.charactersIgnoringModifiers?.uppercased().first,
-                  LabelAlphabet.contains(character) else { return }
+                  LabelAlphabet.current.contains(character) else { return }
             let candidate = typed + String(character)
             let matches = hints.filter { $0.label.hasPrefix(candidate) }
             guard !matches.isEmpty else { return }
@@ -112,18 +111,21 @@ final class OverlayView: NSView {
             layouts = placeLabels()
             layoutsBounds = bounds
         }
+        let background = Settings.shared.labelBackground
+        let textColor = Settings.shared.labelText
         for (hint, layout) in zip(hints, layouts) where hint.label.hasPrefix(typed) {
             guard layout.bounds.intersects(dirtyRect) else { continue }
 
             let path = Self.bubble(layout)
-            Self.background.setFill()
+            background.setFill()
             path.fill()
             Self.border.setStroke()
             path.lineWidth = 1
             path.stroke()
 
-            let text = Self.text(hint.label)
-            text.addAttribute(.foregroundColor, value: Self.typedColor, range: NSRange(location: 0, length: typed.count))
+            let text = Self.text(hint.label, color: textColor)
+            text.addAttribute(.foregroundColor, value: textColor.withAlphaComponent(Self.typedOpacity),
+                              range: NSRange(location: 0, length: typed.count))
             // draw(at:) takes the bottom of the line, below the baseline by the descender.
             let baseline = layout.rect.midY - Self.font.capHeight / 2
             let x = layout.rect.midX - Self.textWidth(text) / 2
@@ -131,9 +133,9 @@ final class OverlayView: NSView {
         }
     }
 
-    private static func text(_ label: String) -> NSMutableAttributedString {
+    private static func text(_ label: String, color: NSColor = .black) -> NSMutableAttributedString {
         let text = NSMutableAttributedString(string: label, attributes: [
-            .font: font, .foregroundColor: textColor, .kern: kern,
+            .font: font, .foregroundColor: color, .kern: kern,
         ])
         // No kerning after the last letter, so the text stays centered.
         text.addAttribute(.kern, value: 0, range: NSRange(location: text.length - 1, length: 1))

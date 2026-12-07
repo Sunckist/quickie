@@ -1,19 +1,38 @@
 import CoreGraphics
 
-/// Labels are two characters from 18 letters, 324 in all. A fixed length means no label is the
-/// prefix of another, so a label is complete as soon as its last letter is typed.
-enum LabelAlphabet {
-    static let characters = Array("ASDFGHJKLQWERTYUIO")
+/// The letters labels are made of. Labels are two letters, so 18 letters give 324 labels. A fixed
+/// length means no label is the prefix of another, so a label is complete as soon as its last letter
+/// is typed.
+struct LabelAlphabet: Equatable {
     static let length = 2
-    static let capacity = characters.count * characters.count
 
-    static func label(at index: Int) -> String {
+    /// The letters from the settings.
+    @MainActor
+    static var current: LabelAlphabet { LabelAlphabet(Settings.shared.labelCharacters) }
+
+    let characters: [Character]
+
+    init(_ characters: String) {
+        self.characters = Array(characters)
+    }
+
+    var capacity: Int { characters.count * characters.count }
+
+    /// All labels, in order of preference: the first letter's pairs first.
+    var labels: [String] { (0..<capacity).map(label(at:)) }
+
+    func label(at index: Int) -> String {
         precondition(index >= 0 && index < capacity)
         return String([characters[index / characters.count], characters[index % characters.count]])
     }
 
-    static func contains(_ character: Character) -> Bool {
+    func contains(_ character: Character) -> Bool {
         characters.contains(character)
+    }
+
+    /// Whether `label` can be typed with these letters.
+    func isValid(_ label: String) -> Bool {
+        label.count == Self.length && label.allSatisfy(contains)
     }
 }
 
@@ -31,6 +50,7 @@ enum HintBuilder {
     /// Labels the targets with `labels`, which returns one label per key (see LabelStore).
     /// Targets with the same frame, such as a link and the button inside it, get one label.
     /// They are passed in reading order, so an app's first labels run top to bottom and left to right.
+    /// Targets the labels run out for are left out.
     static func hints(
         for targets: [HintTarget], labels: ([String]) -> [String?], toView: (CGRect) -> CGRect
     ) -> [Hint] {
@@ -39,9 +59,6 @@ enum HintBuilder {
         let ordered = unique.sorted { a, b in
             if abs(a.frame.minY - b.frame.minY) > 4 { return a.frame.minY < b.frame.minY }
             return a.frame.minX < b.frame.minX
-        }
-        if ordered.count > LabelAlphabet.capacity {
-            Log.app.notice("\(ordered.count) targets, only \(LabelAlphabet.capacity) get labels")
         }
         let assigned = labels(ordered.map(\.key))
         return zip(ordered, assigned).compactMap { target, label in

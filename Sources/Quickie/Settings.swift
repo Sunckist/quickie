@@ -1,0 +1,109 @@
+import AppKit
+import Carbon.HIToolbox
+
+/// The user's settings, stored in UserDefaults. Setting one posts `Settings.didChange`, and the parts
+/// of the app that depend on it apply it at once.
+@MainActor
+final class Settings {
+    static let shared = Settings()
+    static let didChange = Notification.Name("QuickieSettingsDidChange")
+
+    struct Shortcut: Equatable {
+        /// A virtual key code such as kVK_F12.
+        var keyCode: Int
+        /// Carbon modifier flags such as cmdKey.
+        var modifiers: Int
+    }
+
+    static let defaultHotKey = Shortcut(keyCode: kVK_F12, modifiers: cmdKey)
+    static let defaultLabelCharacters = "ASDFGHJKLQWERTYUIO"
+    static let defaultLabelBackground = NSColor(srgbRed: 1, green: 0.85, blue: 0.25, alpha: 1)
+    static let defaultLabelText = NSColor.black
+    /// Labels are typed as letters A to Z; at least two are needed for two-letter labels.
+    static let minLabelCharacters = 2
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    var hotKey: Shortcut {
+        get {
+            guard defaults.object(forKey: Keys.hotKeyCode) != nil else { return Self.defaultHotKey }
+            return Shortcut(keyCode: defaults.integer(forKey: Keys.hotKeyCode),
+                            modifiers: defaults.integer(forKey: Keys.hotKeyModifiers))
+        }
+        set {
+            defaults.set(newValue.keyCode, forKey: Keys.hotKeyCode)
+            defaults.set(newValue.modifiers, forKey: Keys.hotKeyModifiers)
+            changed()
+        }
+    }
+
+    /// The letters labels are made of, upper case, each once, in order of preference.
+    var labelCharacters: String {
+        get { Self.validLabelCharacters(defaults.string(forKey: Keys.labelCharacters)) ?? Self.defaultLabelCharacters }
+        set {
+            defaults.set(Self.validLabelCharacters(newValue) ?? Self.defaultLabelCharacters, forKey: Keys.labelCharacters)
+            changed()
+        }
+    }
+
+    var labelBackground: NSColor {
+        get { Self.color(defaults.string(forKey: Keys.labelBackground)) ?? Self.defaultLabelBackground }
+        set { defaults.set(Self.hex(newValue), forKey: Keys.labelBackground); changed() }
+    }
+
+    var labelText: NSColor {
+        get { Self.color(defaults.string(forKey: Keys.labelText)) ?? Self.defaultLabelText }
+        set { defaults.set(Self.hex(newValue), forKey: Keys.labelText); changed() }
+    }
+
+    func resetLabelColors() {
+        defaults.removeObject(forKey: Keys.labelBackground)
+        defaults.removeObject(forKey: Keys.labelText)
+        changed()
+    }
+
+    /// `characters` upper-cased with everything but A to Z and repeats removed; nil if fewer than
+    /// two letters remain.
+    static func validLabelCharacters(_ characters: String?) -> String? {
+        guard let characters else { return nil }
+        var seen = Set<Character>()
+        let letters = characters.uppercased().filter { $0 >= "A" && $0 <= "Z" && seen.insert($0).inserted }
+        return letters.count >= minLabelCharacters ? String(letters) : nil
+    }
+
+    /// "#RRGGBB" in sRGB.
+    static func hex(_ color: NSColor) -> String {
+        let rgb = color.usingColorSpace(.sRGB) ?? defaultLabelBackground
+        let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
+            .map { Int(($0 * 255).rounded()).clamped(to: 0...255) }
+        return "#" + components.map { String(format: "%02X", $0) }.joined()
+    }
+
+    static func color(_ hex: String?) -> NSColor? {
+        guard let hex, hex.count == 7, hex.first == "#", let value = Int(hex.dropFirst(), radix: 16) else { return nil }
+        return NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
+                       blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    }
+
+    private func changed() {
+        NotificationCenter.default.post(name: Self.didChange, object: self)
+    }
+
+    private enum Keys {
+        static let hotKeyCode = "hotKeyCode"
+        static let hotKeyModifiers = "hotKeyModifiers"
+        static let labelCharacters = "labelCharacters"
+        static let labelBackground = "labelBackground"
+        static let labelText = "labelText"
+    }
+}
+
+private extension Comparable {
+    func clamped(to range: ClosedRange<Self>) -> Self {
+        min(max(self, range.lowerBound), range.upperBound)
+    }
+}

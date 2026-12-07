@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 
 /// A system-wide keyboard shortcut registered with Carbon's RegisterEventHotKey.
 /// Unlike an event tap, it needs no permission and costs nothing between presses.
-/// Lives for the lifetime of the app.
+/// Call unregister before dropping it.
 @MainActor
 final class HotKey {
     /// Called with the time of the key press, in seconds since system startup (see GetCurrentEventTime).
@@ -44,5 +44,12 @@ final class HotKey {
             RemoveEventHandler(handlerRef)
             return nil
         }
+    }
+
+    func unregister() {
+        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+        if let handlerRef { RemoveEventHandler(handlerRef) }
+        hotKeyRef = nil
+        handlerRef = nil
     }
 }

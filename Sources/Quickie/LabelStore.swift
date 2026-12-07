@@ -17,16 +17,16 @@ final class LabelStore {
     /// Label to entry, per app.
     private var tables: [String: [String: Entry]] = [:]
 
-    private static let allLabels = (0..<LabelAlphabet.capacity).map(LabelAlphabet.label(at:))
-
-    init() {
-        directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Quickie/labels", isDirectory: true)
+    /// `directory` holds the tables; nil keeps them in memory only.
+    init(directory: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Quickie/labels", isDirectory: true)) {
+        self.directory = directory
     }
 
     /// Returns a label for each key, in order. Keys must be unique. Keys past the capacity get nil.
-    func labels(for keys: [String], app: String) -> [String?] {
-        var table = table(for: app)
+    /// Labels saved with letters no longer in `alphabet` are dropped.
+    func labels(for keys: [String], app: String, alphabet: LabelAlphabet = .current) -> [String?] {
+        var table = table(for: app).filter { alphabet.isValid($0.key) }
         var labelByKey: [String: String] = [:]
         for (label, entry) in table {
             labelByKey[entry.key] = label
@@ -42,7 +42,7 @@ final class LabelStore {
 
         // Unassigned labels first, in alphabet order so new apps get home-row labels,
         // then labels of elements not on screen now, least recently seen first.
-        let unassigned = Self.allLabels.filter { !used.contains($0) && table[$0] == nil }
+        let unassigned = alphabet.labels.filter { !used.contains($0) && table[$0] == nil }
         let reusable = table
             .filter { !used.contains($0.key) }
             .sorted { $0.value.lastSeen < $1.value.lastSeen }

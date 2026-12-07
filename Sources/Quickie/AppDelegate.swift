@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
     private let overlay = OverlayController()
     private var hotKey: HotKey?
+    private var registeredShortcut: Settings.Shortcut?
+    private var settingsObserver: NSObjectProtocol?
     private let activator = AccessibilityActivator()
     private lazy var focusObserver = FocusObserver { [weak self] app in
         self?.overlay.prewarm(app: app)
@@ -17,8 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setUpStatusItem()
-        hotKey = HotKey(keyCode: kVK_F12, modifiers: cmdKey) { [weak self] time in
-            self?.overlay.toggle(triggeredAt: time)
+        registerHotKey()
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: Settings.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.registerHotKey() }
         }
 
         if AccessibilityPermission.isGranted(prompt: true) {
@@ -28,6 +33,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updatePermissionMenuItem(granted: false)
             waitForPermission()
         }
+    }
+
+    /// Registers the hotkey from the settings, if it changed.
+    private func registerHotKey() {
+        let shortcut = Settings.shared.hotKey
+        guard shortcut != registeredShortcut else { return }
+        hotKey?.unregister()
+        hotKey = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) { [weak self] time in
+            self?.overlay.toggle(triggeredAt: time)
+        }
+        registeredShortcut = shortcut
     }
 
     private func setUpStatusItem() {

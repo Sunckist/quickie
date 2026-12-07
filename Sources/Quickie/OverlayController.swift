@@ -36,7 +36,15 @@ final class OverlayController {
     private var pendingLabel: String?
     private var pendingClick = ClickKind.left
 
+    private var settingsObserver: NSObjectProtocol?
+
     init() {
+        // Cached hints hold labels and colors from before the change.
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: Settings.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cache.removeAll() }
+        }
         panel.overlayView.onCancel = { [weak self] in self?.hide() }
         panel.overlayView.onSelect = { [weak self] hint, kind in self?.select(hint, kind) }
         panel.onResignKey = { [weak self] in
