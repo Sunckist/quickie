@@ -5,7 +5,9 @@ import ServiceManagement
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
-    private let permissionMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    /// Shown only while Quickie waits for Accessibility access.
+    private let permissionMenuItem = NSMenuItem(title: "Grant Accessibility Access…", action: nil, keyEquivalent: "")
+    private let permissionSeparator = NSMenuItem.separator()
     private let launchAtLoginMenuItem = NSMenuItem(title: "Launch at Login", action: nil, keyEquivalent: "")
     private var permissionTimer: Timer?
     private let overlay = OverlayController()
@@ -62,9 +64,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Quickie")
 
         let menu = NSMenu()
-        permissionMenuItem.isEnabled = false
+        permissionMenuItem.target = self
+        permissionMenuItem.action = #selector(openAccessibilitySettings)
         menu.addItem(permissionMenuItem)
-        menu.addItem(.separator())
+        menu.addItem(permissionSeparator)
+        updatePermissionMenuItem(granted: AccessibilityPermission.isGranted())
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -128,6 +132,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updatePermissionMenuItem(granted: Bool) {
-        permissionMenuItem.title = granted ? "Accessibility: granted" : "Accessibility: waiting for permission"
+        permissionMenuItem.isHidden = granted
+        permissionSeparator.isHidden = granted
+    }
+
+    @objc private func openAccessibilitySettings() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+        NSWorkspace.shared.open(url)
     }
 }
