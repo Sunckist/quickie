@@ -220,7 +220,7 @@ final class OverlayView: NSView {
     private static let arrowHeight: CGFloat = 3
     private static let arrowHalfWidth: CGFloat = 3.5
     /// How far the arrow reaches into the element, so the label sits close to it.
-    private static let arrowOverlap: CGFloat = 5
+    private static let arrowOverlap: CGFloat = 7
     private static let cornerRadius: CGFloat = 3.5
     /// Taller elements, such as editors and text areas, keep their label at the bottom edge, out of
     /// the way of the labels along their top, rather than above when there is room below; at the
