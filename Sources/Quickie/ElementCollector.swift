@@ -123,7 +123,7 @@ final class ElementCollector {
         // Named elements are keyed by role, name and depth, so they keep their label when the window's
         // layout changes around them, as when IntelliJ opens a tool window. Equal ones are numbered
         // after the walk, see numberingNamed. Unnamed elements fall back to their path.
-        let name = Self.name(values[4], values[5], values[6], values[7])
+        let name = Self.stableName([values[4], values[5], values[6], values[7]].map { $0 as? String ?? "" })
         let key = name.isEmpty
             ? "\(parentPath)/" + Self.step("\(role)=", counts: &siblingCounts)
             : "\(Self.namedPrefix)\(role)=\(name)@\(depth)"
@@ -321,6 +321,23 @@ final class ElementCollector {
             }
         }
         return ""
+    }
+
+    /// The first non-empty name, shortened; empty if there is none. Unless a name reads "<label>: <value>"
+    /// and the first name holds the value: then the value is what changes, and the label is the name.
+    /// IntelliJ's branch button is described as "main, menu", with the help "Git Branch: main".
+    static func stableName(_ names: [String]) -> String {
+        let names = names.filter { !$0.isEmpty }
+        guard let first = names.first else { return "" }
+        for name in names {
+            guard let colon = name.range(of: ": ") else { continue }
+            let label = name[..<colon.lowerBound].trimmingCharacters(in: .whitespaces)
+            let value = name[colon.upperBound...].trimmingCharacters(in: .whitespaces)
+            if !label.isEmpty && !value.isEmpty && first.contains(value) {
+                return String(label.prefix(maxNameLength))
+            }
+        }
+        return String(first.prefix(maxNameLength))
     }
 
     private func isClickable(

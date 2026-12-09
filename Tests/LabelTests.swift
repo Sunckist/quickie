@@ -229,6 +229,17 @@ func keyNumberingTests() {
         expectEqual(numbered.map(\.key), [project + "[0]"])
     }
 
+    test("a name that shows a value is keyed by the label of the value") {
+        // IntelliJ's branch button.
+        expectEqual(ElementCollector.stableName(["", "", "main, menu", "Git Branch: main"]), "Git Branch")
+        expectEqual(ElementCollector.stableName(["", "", "", "Git Branch: main"]), "Git Branch")
+    }
+
+    test("a help text with another value leaves the name alone") {
+        expectEqual(ElementCollector.stableName(["", "Save", "", "Shortcut: ⌘S"]), "Save")
+        expectEqual(ElementCollector.stableName(["", "", "", ""]), "")
+    }
+
     test("unnamed keys are left alone") {
         let numbered = ElementCollector.numberingNamed([target("/AXWindow/AXButton=[0]", 0, 0)])
         expectEqual(numbered.map(\.key), ["/AXWindow/AXButton=[0]"])
