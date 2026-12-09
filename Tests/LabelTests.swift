@@ -224,3 +224,34 @@ func keyNumberingTests() {
     }
 }
 
+@MainActor
+func overlayLevelTests() {
+    let element = AXRef(element: AXUIElementCreateSystemWide())
+    func hint(_ label: String, _ usage: LabelUsage) -> Hint {
+        let frame = CGRect(x: 0, y: 0, width: 20, height: 20)
+        return Hint(target: HintTarget(element: element, role: "AXButton", frame: frame, key: label),
+                    label: label, usage: usage, viewFrame: frame, viewTextFrame: nil)
+    }
+
+    test("each press shows the next level that has labels, then the first again") {
+        let view = OverlayView()
+        view.setHints([hint("AA", .recent), hint("AS", .never)])
+        expectEqual(view.showNextLevel(), .never)
+        expectEqual(view.showNextLevel(), .recent)
+    }
+
+    test("without recently used labels the first level is the next one that has labels") {
+        let view = OverlayView()
+        view.setHints([hint("AA", .stale), hint("AS", .never)])
+        expectEqual(view.showNextLevel(), .never)
+        expectEqual(view.showNextLevel(), .stale)
+    }
+
+    test("new hints from the walk keep the level") {
+        let view = OverlayView()
+        view.setHints([hint("AA", .recent), hint("AS", .stale), hint("SA", .never)])
+        view.showNextLevel()
+        view.setHints([hint("AA", .recent), hint("AS", .stale), hint("SA", .never)], keepTyped: true)
+        expectEqual(view.showNextLevel(), .never)
+    }
+}

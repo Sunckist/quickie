@@ -123,13 +123,16 @@ final class LabelStore {
     }
 }
 
-/// How recently a label was used; the overlay draws labels fainter the longer ago.
-enum LabelUsage: Equatable {
+/// How recently a label was used, most recent first. The overlay shows the recently used labels
+/// first, and draws labels fainter the longer ago they were used.
+enum LabelUsage: Int, Comparable {
     /// Used within the last week.
     case recent
     /// Used, but not within the last week.
     case stale
     case never
+
+    static func < (a: LabelUsage, b: LabelUsage) -> Bool { a.rawValue < b.rawValue }
 
     static let staleAfter: TimeInterval = 7 * 24 * 60 * 60
 

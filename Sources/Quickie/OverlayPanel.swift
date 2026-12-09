@@ -42,6 +42,10 @@ final class OverlayView: NSView {
     var onSelect: ((Hint, ClickKind) -> Void)?
 
     private(set) var hints: [Hint] = []
+    /// The least recently used labels shown, see showNextLevel().
+    private var level = LabelUsage.recent
+    /// The hints shown at `level`; the others can neither be seen nor typed.
+    private var shown: [Hint] = []
     private var typed = ""
     /// The placement of each hint's label, computed on the first draw after the hints change.
     private var layouts: [LabelLayout] = []
@@ -74,13 +78,40 @@ final class OverlayView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
-    /// With `keepTyped`, the letters typed so far stay if some new hint still starts with them.
+    /// With `keepTyped`, the letters typed so far stay if some new hint still starts with them, and so
+    /// does the level of the labels shown; otherwise only the most recently used labels are shown.
     func setHints(_ hints: [Hint], keepTyped: Bool = false) {
         self.hints = hints
-        layouts = []
-        if !keepTyped || !hints.contains(where: { $0.label.hasPrefix(typed) }) {
+        if !keepTyped {
+            level = .recent
+        }
+        updateShown()
+        if !keepTyped || !shown.contains(where: { $0.label.hasPrefix(typed) }) {
             typed = ""
         }
+    }
+
+    /// Shows the labels of the next level of use too, less recently used (see LabelUsage), skipping
+    /// levels without labels; once every label is shown, only the most recently used ones again.
+    /// Returns the level now shown.
+    @discardableResult
+    func showNextLevel() -> LabelUsage {
+        let current = effectiveLevel
+        level = hints.map(\.usage).filter { $0 > current }.min() ?? .recent
+        updateShown()
+        return effectiveLevel
+    }
+
+    /// `level`, or the most recent level that has hints if that is less recent, so the overlay is
+    /// never empty while there are labels.
+    private var effectiveLevel: LabelUsage {
+        max(level, hints.map(\.usage).min() ?? level)
+    }
+
+    private func updateShown() {
+        let effective = effectiveLevel
+        shown = hints.filter { $0.usage <= effective }
+        layouts = []
         needsDisplay = true
     }
 
@@ -97,7 +128,7 @@ final class OverlayView: NSView {
             guard let character = event.charactersIgnoringModifiers?.uppercased().first,
                   LabelAlphabet.current.contains(character) else { return }
             let candidate = typed + String(character)
-            let matches = hints.filter { $0.label.hasPrefix(candidate) }
+            let matches = shown.filter { $0.label.hasPrefix(candidate) }
             guard !matches.isEmpty else { return }
             if matches.count == 1, matches[0].label == candidate {
                 onSelect?(matches[0], event.modifierFlags.contains(.shift) ? .right : .left)
@@ -110,14 +141,14 @@ final class OverlayView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.current?.cgContext.clear(dirtyRect)
-        if layouts.count != hints.count || layoutsBounds != bounds {
+        if layouts.count != shown.count || layoutsBounds != bounds {
             layouts = placeLabels()
             layoutsBounds = bounds
         }
         let background = Settings.shared.labelBackground
         let textColor = Settings.shared.labelText
         let context = NSGraphicsContext.current?.cgContext
-        for (hint, layout) in zip(hints, layouts) where hint.label.hasPrefix(typed) {
+        for (hint, layout) in zip(shown, layouts) where hint.label.hasPrefix(typed) {
             guard layout.bounds.intersects(dirtyRect) else { continue }
             context?.saveGState()
             defer { context?.restoreGState() }
@@ -206,8 +237,8 @@ final class OverlayView: NSView {
     /// preferred place is used.
     private func placeLabels() -> [LabelLayout] {
         var placed: [NSRect] = []
-        placed.reserveCapacity(hints.count)
-        return hints.map { hint in
+        placed.reserveCapacity(shown.count)
+        return shown.map { hint in
             let size = NSSize(width: Self.labelWidth(hint.label), height: Self.labelHeight)
             let centerX = hint.viewTextFrame?.midX ?? hint.viewFrame.midX
             let candidates = candidates(for: hint.viewFrame, centeredOn: centerX, size: size)
@@ -219,8 +250,8 @@ final class OverlayView: NSView {
             if let other = placed.firstIndex(where: { $0.intersects(layout.bounds) }) {
                 Log.app.info("""
                     label \(hint.label, privacy: .public) at \(Self.describe(hint.viewFrame), privacy: .public) \
-                    overlaps \(self.hints[other].label, privacy: .public) at \
-                    \(Self.describe(self.hints[other].viewFrame), privacy: .public): \(candidates.count) places tried
+                    overlaps \(self.shown[other].label, privacy: .public) at \
+                    \(Self.describe(self.shown[other].viewFrame), privacy: .public): \(candidates.count) places tried
                     """)
             }
             placed.append(layout.bounds)

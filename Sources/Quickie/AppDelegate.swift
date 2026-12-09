@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard shortcut != registeredShortcut else { return }
         hotKey?.unregister()
         hotKey = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) { [weak self] time in
-            self?.overlay.toggle(triggeredAt: time)
+            self?.overlay.onHotKey(triggeredAt: time)
         }
         registeredShortcut = shortcut
     }

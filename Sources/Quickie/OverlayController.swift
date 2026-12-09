@@ -56,9 +56,11 @@ final class OverlayController {
     }
 
     /// `triggeredAt` is the time of the key press, used to log latencies.
-    func toggle(triggeredAt: EventTime) {
+    /// Pressed again while the overlay is shown, the hotkey shows less recently used labels too, and
+    /// once all are shown, only the recently used ones again. Escape hides the overlay.
+    func onHotKey(triggeredAt: EventTime) {
         if panel.isVisible {
-            hide()
+            panel.overlayView.showNextLevel()
         } else {
             show(triggeredAt: triggeredAt)
         }
