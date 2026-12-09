@@ -105,6 +105,12 @@ final class OverlayView: NSView {
         needsDisplay = true
     }
 
+    /// Shortcuts with ⌘ would reach Quickie's menu, where ⌘Q quits and ⌘W closes the panel: swallowed,
+    /// as all keys the overlay does not use.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        true
+    }
+
     override func keyDown(with event: NSEvent) {
         // Other keys are swallowed so they neither beep nor reach the target app.
         switch Int(event.keyCode) {

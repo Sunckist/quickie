@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        setUpMainMenu()
         setUpStatusItem()
         registerHotKey()
         settingsObserver = NotificationCenter.default.addObserver(
@@ -55,6 +56,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.overlay.onHotKey(triggeredAt: time)
         }
         registeredShortcut = shortcut
+    }
+
+    /// The menu bar shown while Quickie is a regular app (see AppActivation), and the source of its
+    /// shortcuts whenever it is active: ⌘, for the settings, ⌘W to close a window and ⌘Q to quit.
+    private func setUpMainMenu() {
+        let appMenu = NSMenu()
+        let aboutItem = NSMenuItem(title: "About Quickie", action: #selector(showAbout), keyEquivalent: "")
+        aboutItem.target = self
+        appMenu.addItem(aboutItem)
+        appMenu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: "Quit Quickie", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+
+        let mainMenu = NSMenu()
+        for (title, submenu) in [("Quickie", appMenu), ("Window", windowMenu)] {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            mainMenu.addItem(item)
+        }
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
     }
 
     private func setUpStatusItem() {
