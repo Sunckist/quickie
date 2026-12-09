@@ -25,6 +25,9 @@ final class OverlayController {
     private let queue = DispatchQueue(label: "quickie.collect", qos: .userInteractive)
     private let prewarmQueue = DispatchQueue(label: "quickie.prewarm", qos: .utility)
     private let labelStore = LabelStore()
+    /// The apps found with menu bar extras when every app was last asked, in prewarm. The overlay asks
+    /// only these, as asking every app takes over 200 ms. Nil until every app has been asked.
+    private var extrasOwners: [pid_t]?
     /// The last hints of each window, shown while the window is walked again.
     private var cache: [AXRef: CachedHints] = [:]
 
@@ -76,6 +79,7 @@ final class OverlayController {
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         let pid = app.processIdentifier
         let geometry = ScreenGeometry.current()
+        let extrasPids = Settings.shared.labelMenuBarExtras ? extrasOwners ?? MenuBarExtras.candidatePids() : []
         session += 1
         let session = session
         hintsAreFresh = false
@@ -97,7 +101,7 @@ final class OverlayController {
             guard let screenArea = screen?.axFrame else { return }
             let windowArea = focused.map { $0.frame.intersection(screenArea) } ?? .null
             let result = ElementCollector().collect(
-                window: focused?.window, windowArea: windowArea, pid: pid, screenArea: screenArea
+                window: focused?.window, windowArea: windowArea, pid: pid, screenArea: screenArea, extrasPids: extrasPids
             )
 
             DispatchQueue.main.async {
@@ -151,6 +155,7 @@ final class OverlayController {
         let pid = app.processIdentifier
         guard pid != ProcessInfo.processInfo.processIdentifier, !panel.isVisible else { return }
         let geometry = ScreenGeometry.current()
+        let extrasPids = Settings.shared.labelMenuBarExtras ? MenuBarExtras.candidatePids() : []
 
         prewarmQueue.async {
             guard let focused = AX.focusedWindow(pid: pid),
@@ -158,14 +163,25 @@ final class OverlayController {
             let isCached = DispatchQueue.main.sync {
                 MainActor.assumeIsolated { self.cache[focused.window]?.windowFrame == focused.frame }
             }
-            guard !isCached else { return }
+            guard !isCached else {
+                if !extrasPids.isEmpty {
+                    let extras = MenuBarExtras.collect(pids: extrasPids, screenArea: screen.axFrame)
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.rememberExtrasOwners(extras) }
+                    }
+                }
+                return
+            }
 
             let result = ElementCollector().collect(
                 window: focused.window, windowArea: focused.frame.intersection(screen.axFrame),
-                pid: pid, screenArea: screen.axFrame
+                pid: pid, screenArea: screen.axFrame, extrasPids: extrasPids
             )
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    if !extrasPids.isEmpty {
+                        self.rememberExtrasOwners(result.extras)
+                    }
                     // The panel goes to the window's screen, so its origin will be the screen's.
                     _ = self.cacheHints(for: result, app: app, window: focused, geometry: geometry,
                                         panelOrigin: screen.cocoaFrame.origin)
@@ -178,16 +194,46 @@ final class OverlayController {
         }
     }
 
+    private func rememberExtrasOwners(_ extras: [HintTarget]) {
+        var owners = Set<pid_t>()
+        for extra in extras {
+            var pid: pid_t = 0
+            if AXUIElementGetPid(extra.element.element, &pid) == .success { owners.insert(pid) }
+        }
+        extrasOwners = Array(owners)
+    }
+
     /// Labels the result's targets and caches them for the window, relative to a panel at `panelOrigin`.
+    /// The menu bar extras are labeled first, from their own table shared by all apps, so they keep
+    /// their labels in every app; the app's targets get the other labels.
     private func cacheHints(for result: CollectResult, app: NSRunningApplication, window: (window: AXRef, frame: CGRect)?,
                             geometry: ScreenGeometry, panelOrigin origin: CGPoint) -> [Hint] {
+        let toView = { (rect: CGRect) in geometry.toCocoa(rect).offsetBy(dx: -origin.x, dy: -origin.y) }
         // Turned off, every label counts as recent: all are shown at once, none fainter.
         let recentFirst = Settings.shared.recentLabelsFirst
-        let hints = HintBuilder.hints(
+        // Quickie's own icon is asked on the main thread, as it answers on the thread that asks.
+        // It gets its own label, QK, when the alphabet has those letters.
+        let ownExtras = Settings.shared.labelMenuBarExtras ? MenuBarExtras.ownExtras() : []
+        let alphabet = LabelAlphabet.current
+        let ownLabel = alphabet.isValid(Self.ownLabel) ? Self.ownLabel : nil
+        let own = HintBuilder.hints(
+            for: ownLabel == nil ? [] : ownExtras, labels: { $0.map { _ in ownLabel } }, toView: toView
+        )
+        // The extras belong to no app, so they are shown with the recently used labels, at full strength.
+        let extras = own + HintBuilder.hints(
+            for: result.extras + (ownLabel == nil ? ownExtras : []),
+            labels: {
+                labelStore.labels(for: $0, app: Self.extrasStore, alphabet: alphabet, excluding: Set(own.map(\.label)),
+                                  fromEnd: true)
+            },
+            toView: toView
+        )
+        let taken = Set(extras.map(\.label))
+        let hints = extras + HintBuilder.hints(
             for: result.targets,
-            labels: { labelStore.labels(for: $0, app: Self.storeName(app)) },
+            labels: { labelStore.labels(for: $0, app: Self.storeName(app), excluding: taken) },
             usage: { recentFirst ? labelStore.usage(of: $0, app: Self.storeName(app)) : .recent },
-            toView: { geometry.toCocoa($0).offsetBy(dx: -origin.x, dy: -origin.y) }
+            toView: toView
         )
         if let window {
             if cache[window.window] == nil && cache.count >= Self.maxCachedWindows, let key = cache.keys.first {
@@ -237,12 +283,19 @@ final class OverlayController {
     }
 
     private func click(_ hint: Hint, _ kind: ClickKind) {
-        if let shownApp {
+        // The menu bar extras are always shown with the recently used labels.
+        if !hint.target.key.hasPrefix(MenuBarExtras.keyPrefix), let shownApp {
             labelStore.markUsed(hint.label, app: shownApp)
         }
         let frame = hint.target.frame
         Clicker.click(kind, at: CGPoint(x: frame.midX, y: frame.midY))
     }
+
+    /// The label of Quickie's own menu bar icon.
+    private static let ownLabel = "QK"
+
+    /// The name the labels of the menu bar extras are stored under; no bundle id has a space.
+    private static let extrasStore = "menu bar extras"
 
     /// The name an app's labels are stored under.
     private static func storeName(_ app: NSRunningApplication) -> String {

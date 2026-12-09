@@ -16,6 +16,8 @@ struct HintTarget: Sendable {
 
 struct CollectResult: Sendable {
     let targets: [HintTarget]
+    /// The menu bar extras, if asked for; see MenuBarExtras.
+    let extras: [HintTarget]
     /// Elements whose attributes were read.
     let visited: Int
     /// Requests sent to the target app.
@@ -61,9 +63,13 @@ final class ElementCollector {
     private var requests = 0
 
     /// Collects the clickable elements of `window` within `windowArea`, and the items of the menu bar of
-    /// the app with `pid` within `screenArea`. Areas are in AX coordinates.
-    func collect(window: AXRef?, windowArea: CGRect, pid: pid_t, screenArea: CGRect) -> CollectResult {
+    /// the app with `pid` within `screenArea`; and in parallel, the menu bar extras of the apps with
+    /// `extrasPids` within it. Areas are in AX coordinates.
+    func collect(
+        window: AXRef?, windowArea: CGRect, pid: pid_t, screenArea: CGRect, extrasPids: [pid_t] = []
+    ) -> CollectResult {
         let start = ContinuousClock.now
+        let extras = extrasPids.isEmpty ? nil : MenuBarExtras.Pending(pids: extrasPids, screenArea: screenArea)
         targets = []
         visited = 0
         requests = 0
@@ -76,10 +82,12 @@ final class ElementCollector {
         // that would not finish sooner.
         collectMenuBar(pid: pid, clip: screenArea)
         targets = Self.numberingNamed(targets)
+        let extraTargets = extras?.wait() ?? []
 
         let elapsed = ContinuousClock.now - start
         let milliseconds = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000
-        return CollectResult(targets: targets, visited: visited, requests: requests, milliseconds: milliseconds)
+        return CollectResult(targets: targets, extras: extraTargets, visited: visited, requests: requests,
+                             milliseconds: milliseconds)
     }
 
     private struct Visit {

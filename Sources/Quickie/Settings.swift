@@ -87,6 +87,12 @@ final class Settings {
         set { defaults.set(newValue, forKey: Keys.recentLabelsFirst); changed() }
     }
 
+    /// Whether the menu bar extras, the status icons on the right of the menu bar, get labels too.
+    var labelMenuBarExtras: Bool {
+        get { defaults.bool(forKey: Keys.labelMenuBarExtras) }
+        set { defaults.set(newValue, forKey: Keys.labelMenuBarExtras); changed() }
+    }
+
     /// Resets the labels' colors and size.
     func resetLabelAppearance() {
         defaults.removeObject(forKey: Keys.labelBackground)
@@ -131,6 +137,7 @@ final class Settings {
         static let labelText = "labelText"
         static let labelSize = "labelSize"
         static let recentLabelsFirst = "recentLabelsFirst"
+        static let labelMenuBarExtras = "labelMenuBarExtras"
     }
 }
 

@@ -131,6 +131,17 @@ func labelStoreTests() {
         expectEqual(store.usage(of: label, app: "app"), .recent)
     }
 
+    test("labels taken by another table are not given, not even to keys that had them") {
+        let store = LabelStore(directory: nil)
+        _ = store.labels(for: ["a"], app: "app", alphabet: alphabet)
+        expectEqual(store.labels(for: ["a", "b"], app: "app", alphabet: alphabet, excluding: ["AA", "AD"]), ["AS", "SA"])
+    }
+
+    test("labels from the end leave the first labels to others") {
+        let store = LabelStore(directory: nil)
+        expectEqual(store.labels(for: ["a", "b"], app: "app", alphabet: alphabet, fromEnd: true), ["DD", "DS"])
+    }
+
     test("tables are saved and read back") {
         // Under build/ rather than the system's temporary folder, which a sandbox may not let us write.
         let directory = URL(fileURLWithPath: "build/test-labels-\(UUID().uuidString)", isDirectory: true)

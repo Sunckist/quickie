@@ -43,6 +43,7 @@ final class SettingsModel: ObservableObject {
     @Published var text = Color(nsColor: Settings.shared.labelText)
     @Published var size = Settings.shared.labelSize
     @Published var recentLabelsFirst = Settings.shared.recentLabelsFirst
+    @Published var labelMenuBarExtras = Settings.shared.labelMenuBarExtras
 
     private let onRecording: (Bool) -> Void
     private var monitor: Any?
@@ -60,6 +61,7 @@ final class SettingsModel: ObservableObject {
         text = Color(nsColor: Settings.shared.labelText)
         size = Settings.shared.labelSize
         recentLabelsFirst = Settings.shared.recentLabelsFirst
+        labelMenuBarExtras = Settings.shared.labelMenuBarExtras
     }
 
     /// Registers or unregisters Quickie as a login item. macOS may ask for approval in System Settings
@@ -227,6 +229,11 @@ struct SettingsView: View {
                     get: { model.recentLabelsFirst },
                     set: { model.recentLabelsFirst = $0; Settings.shared.recentLabelsFirst = $0 }))
                 Text("Press the hotkey again to show older and unused labels too. Labels are fainter the longer ago they were used.")
+                    .foregroundStyle(.secondary)
+                Toggle("Label menu bar extras", isOn: Binding(
+                    get: { model.labelMenuBarExtras },
+                    set: { model.labelMenuBarExtras = $0; Settings.shared.labelMenuBarExtras = $0 }))
+                Text("The status icons on the right of the menu bar get the same labels in every app.")
                     .foregroundStyle(.secondary)
             } header: {
                 Text("Labels")

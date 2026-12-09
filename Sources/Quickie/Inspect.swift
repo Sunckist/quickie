@@ -17,6 +17,9 @@ enum Inspect {
         if arguments == ["--mouse"] {
             return inspectMouse()
         }
+        if arguments == ["--extras"] {
+            return inspectExtras()
+        }
         guard arguments.count == 1 || arguments.count == 2 else {
             print("usage: Quickie --inspect <bundle id> [label] | --inspect --mouse")
             return 2
@@ -72,6 +75,25 @@ enum Inspect {
             if AX.attribute(current, kAXRoleAttribute) as? String == "AXApplication" { break }
             element = AX.attribute(current, kAXParentAttribute).map { $0 as! AXUIElement }
         }
+    }
+
+    /// What each running app lists in its AXExtrasMenuBar, and the targets MenuBarExtras makes of them.
+    private static func inspectExtras() -> Int32 {
+        AX.setGlobalMessagingTimeout()
+        let screen = ScreenGeometry.current().screens.first?.axFrame ?? .infinite
+        let pids = MenuBarExtras.candidatePids()
+        let start = ContinuousClock.now
+        let all = MenuBarExtras.collect(pids: pids, screenArea: screen)
+        print("\(all.count) extras of \(pids.count) apps in \(ContinuousClock.now - start)\n")
+        for pid in pids {
+            let targets = MenuBarExtras.extras(of: pid, screenArea: screen)
+            guard !targets.isEmpty else { continue }
+            print(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "pid \(pid)")
+            for target in targets {
+                print("  \(summary(of: target.element.element))\n    -> \(target.key)")
+            }
+        }
+        return 0
     }
 
     private static func inspectMouse() -> Int32 {

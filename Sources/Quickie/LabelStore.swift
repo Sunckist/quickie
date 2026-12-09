@@ -28,8 +28,13 @@ final class LabelStore {
     }
 
     /// Returns a label for each key, in order. Keys must be unique. Keys past the capacity get nil.
-    /// Labels saved with letters no longer in `alphabet` are dropped.
-    func labels(for keys: [String], app: String, alphabet: LabelAlphabet = .current) -> [String?] {
+    /// Labels saved with letters no longer in `alphabet` are dropped. Labels in `excluding`, taken by
+    /// another table, are not given. With `fromEnd`, new keys get labels from the end of the alphabet,
+    /// leaving its home-row labels to other tables.
+    func labels(
+        for keys: [String], app: String, alphabet: LabelAlphabet = .current, excluding: Set<String> = [],
+        fromEnd: Bool = false
+    ) -> [String?] {
         var table = table(for: app).filter { alphabet.isValid($0.key) }
         var labelByKey: [String: String] = [:]
         for (label, entry) in table {
@@ -37,7 +42,7 @@ final class LabelStore {
         }
 
         var result = [String?](repeating: nil, count: keys.count)
-        var used = Set<String>()
+        var used = excluding
         for (index, key) in keys.enumerated() {
             if let label = labelByKey[key], used.insert(label).inserted {
                 result[index] = label
@@ -46,7 +51,8 @@ final class LabelStore {
 
         // Unassigned labels first, in alphabet order so new apps get home-row labels,
         // then labels of elements not on screen now, least recently seen first.
-        let unassigned = alphabet.labels.filter { !used.contains($0) && table[$0] == nil }
+        let unassigned = (fromEnd ? alphabet.labels.reversed() : alphabet.labels)
+            .filter { !used.contains($0) && table[$0] == nil }
         let reusable = table
             .filter { !used.contains($0.key) }
             .sorted { $0.value.lastSeen < $1.value.lastSeen }
