@@ -51,21 +51,10 @@ final class OverlayView: NSView {
     private var layouts: [LabelLayout] = []
     private var layoutsBounds: NSRect = .null
 
-    private static let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
-    /// Extra space between letters, in points.
-    private static let kern: CGFloat = 0.6
-    private static let border = NSColor.black.withAlphaComponent(0.4)
     /// Labels not used for a week are drawn at this opacity, and labels never used at `neverUsedOpacity`.
     private static let staleOpacity: CGFloat = 0.7
     private static let neverUsedOpacity: CGFloat = 0.45
-    /// Typed letters are drawn in the text color at this opacity.
-    private static let typedOpacity: CGFloat = 0.35
-    private static let padding = NSSize(width: 4, height: 2.5)
-    /// Labels are capital letters only, so their height is the cap height, not the full line height.
-    private static let labelHeight = ceil(font.capHeight + 2 * padding.height)
-    private static let minLabelWidth = ceil(labelHeight * 1.45)
-    /// The font is proportional, so each label has its own width.
-    private static var labelWidths: [String: CGFloat] = [:]
+    private let style = LabelStyle.current
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -157,20 +146,7 @@ final class OverlayView: NSView {
             context?.beginTransparencyLayer(auxiliaryInfo: nil)
             defer { context?.endTransparencyLayer() }
 
-            let path = Self.bubble(layout)
-            background.setFill()
-            path.fill()
-            Self.border.setStroke()
-            path.lineWidth = 1
-            path.stroke()
-
-            let text = Self.text(hint.label, color: textColor)
-            text.addAttribute(.foregroundColor, value: textColor.withAlphaComponent(Self.typedOpacity),
-                              range: NSRange(location: 0, length: typed.count))
-            // draw(at:) takes the bottom of the line, below the baseline by the descender.
-            let baseline = layout.rect.midY - Self.font.capHeight / 2
-            let x = layout.rect.midX - Self.textWidth(text) / 2
-            text.draw(at: NSPoint(x: x, y: baseline + Self.font.descender))
+            style.draw(hint.label, typed: typed.count, in: layout, background: background, textColor: textColor)
         }
     }
 
@@ -182,46 +158,6 @@ final class OverlayView: NSView {
         }
     }
 
-    private static func text(_ label: String, color: NSColor = .black) -> NSMutableAttributedString {
-        let text = NSMutableAttributedString(string: label, attributes: [
-            .font: font, .foregroundColor: color, .kern: kern,
-        ])
-        // No kerning after the last letter, so the text stays centered.
-        text.addAttribute(.kern, value: 0, range: NSRange(location: text.length - 1, length: 1))
-        return text
-    }
-
-    private static func textWidth(_ text: NSAttributedString) -> CGFloat {
-        ceil(text.size().width)
-    }
-
-    private static func labelWidth(_ label: String) -> CGFloat {
-        if let width = labelWidths[label] { return width }
-        let width = max(minLabelWidth, textWidth(text(label)) + 2 * padding.width)
-        labelWidths[label] = width
-        return width
-    }
-
-    private struct LabelLayout {
-        /// The label without its arrow.
-        let rect: NSRect
-        /// Where the arrow points: on the element's edge.
-        let tip: NSPoint
-        let pointsUp: Bool
-
-        /// The label with its arrow and border. The arrow lies within the label's width.
-        var bounds: NSRect {
-            let minY = min(rect.minY, tip.y)
-            let maxY = max(rect.maxY, tip.y)
-            return NSRect(x: rect.minX, y: minY, width: rect.width, height: maxY - minY).insetBy(dx: -1, dy: -1)
-        }
-    }
-
-    private static let arrowHeight: CGFloat = 3
-    private static let arrowHalfWidth: CGFloat = 3.5
-    /// How far the arrow reaches into the element, so the label sits close to it.
-    private static let arrowOverlap: CGFloat = 7
-    private static let cornerRadius: CGFloat = 3.5
     /// Taller elements, such as editors and text areas, keep their label at the bottom edge, out of
     /// the way of the labels along their top, rather than above when there is room below; at the
     /// bottom of the screen it goes just inside that edge.
@@ -239,7 +175,7 @@ final class OverlayView: NSView {
         var placed: [NSRect] = []
         placed.reserveCapacity(shown.count)
         return shown.map { hint in
-            let size = NSSize(width: Self.labelWidth(hint.label), height: Self.labelHeight)
+            let size = NSSize(width: style.width(of: hint.label), height: style.height)
             let centerX = hint.viewTextFrame?.midX ?? hint.viewFrame.midX
             let candidates = candidates(for: hint.viewFrame, centeredOn: centerX, size: size)
             if let free = candidates.first(where: { candidate in !placed.contains { $0.intersects(candidate.bounds) } }) {
@@ -268,12 +204,12 @@ final class OverlayView: NSView {
     /// the bottom edge; at the bottom of the screen it goes above, pointing down. Tall elements whose
     /// bottom edge is at the bottom of the screen get their label just inside it, pointing down.
     private func candidates(for frame: CGRect, centeredOn centerX: CGFloat, size: NSSize) -> [LabelLayout] {
-        let arrow = Self.arrowHeight
+        let arrow = style.arrowHeight
         let midX = min(max(centerX, frame.minX), frame.maxX)
 
-        let below = (tipY: frame.minY + Self.arrowOverlap, y: frame.minY + Self.arrowOverlap - arrow - size.height,
+        let below = (tipY: frame.minY + LabelStyle.arrowOverlap, y: frame.minY + LabelStyle.arrowOverlap - arrow - size.height,
                      pointsUp: true)
-        let above = (tipY: frame.maxY - Self.arrowOverlap, y: frame.maxY - Self.arrowOverlap + arrow, pointsUp: false)
+        let above = (tipY: frame.maxY - LabelStyle.arrowOverlap, y: frame.maxY - LabelStyle.arrowOverlap + arrow, pointsUp: false)
         let fitsBelow = below.y >= bounds.minY
         let fitsAbove = above.y + size.height <= bounds.maxY
 
@@ -295,7 +231,7 @@ final class OverlayView: NSView {
             x = min(max(x, bounds.minX), bounds.maxX - size.width)
             let rect = NSRect(x: x, y: side.y, width: size.width, height: size.height)
             // The arrow stays on the straight part of the edge, and must still point at the element.
-            let inset = Self.cornerRadius + Self.arrowHalfWidth
+            let inset = style.cornerRadius + style.arrowHalfWidth
             let tipX = min(max(midX, rect.minX + inset), rect.maxX - inset)
             guard shift == 0 || (tipX >= frame.minX + 1 && tipX <= frame.maxX - 1) else { return nil }
             return LabelLayout(rect: rect, tip: NSPoint(x: tipX, y: side.tipY), pointsUp: side.pointsUp)
@@ -315,30 +251,5 @@ final class OverlayView: NSView {
             result += Self.shifts.dropFirst(2).compactMap { layout(other, shift: $0) }
         }
         return result
-    }
-
-    /// The outline of a label: a rounded rectangle with an arrow on its top or bottom edge.
-    private static func bubble(_ layout: LabelLayout) -> NSBezierPath {
-        let r = layout.rect
-        let tip = layout.tip
-        let w = arrowHalfWidth
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: r.minX, y: r.midY))
-        path.appendArc(from: NSPoint(x: r.minX, y: r.maxY), to: NSPoint(x: r.maxX, y: r.maxY), radius: cornerRadius)
-        if layout.pointsUp {
-            path.line(to: NSPoint(x: tip.x - w, y: r.maxY))
-            path.line(to: tip)
-            path.line(to: NSPoint(x: tip.x + w, y: r.maxY))
-        }
-        path.appendArc(from: NSPoint(x: r.maxX, y: r.maxY), to: NSPoint(x: r.maxX, y: r.minY), radius: cornerRadius)
-        path.appendArc(from: NSPoint(x: r.maxX, y: r.minY), to: NSPoint(x: r.minX, y: r.minY), radius: cornerRadius)
-        if !layout.pointsUp {
-            path.line(to: NSPoint(x: tip.x + w, y: r.minY))
-            path.line(to: tip)
-            path.line(to: NSPoint(x: tip.x - w, y: r.minY))
-        }
-        path.appendArc(from: NSPoint(x: r.minX, y: r.minY), to: NSPoint(x: r.minX, y: r.maxY), radius: cornerRadius)
-        path.close()
-        return path
     }
 }
