@@ -54,7 +54,8 @@ final class OverlayView: NSView {
     /// Labels not used for a week are drawn at this opacity, and labels never used at `neverUsedOpacity`.
     private static let staleOpacity: CGFloat = 0.7
     private static let neverUsedOpacity: CGFloat = 0.45
-    private let style = LabelStyle.current
+    /// The style the layouts were placed with; the size can change in the settings.
+    private var style = LabelStyle.current
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -130,7 +131,8 @@ final class OverlayView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.current?.cgContext.clear(dirtyRect)
-        if layouts.count != shown.count || layoutsBounds != bounds {
+        if layouts.count != shown.count || layoutsBounds != bounds || style !== LabelStyle.current {
+            style = LabelStyle.current
             layouts = placeLabels()
             layoutsBounds = bounds
         }

@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
-/// The settings window: hotkey, label letters and label colors. Changes apply at once.
+/// The settings window: hotkey, label letters, and the labels' colors and size. Changes apply at once.
 @MainActor
 final class SettingsWindowController {
     private var window: NSWindow?
@@ -41,6 +41,7 @@ final class SettingsModel: ObservableObject {
     @Published var lettersError: String?
     @Published var background = Color(nsColor: Settings.shared.labelBackground)
     @Published var text = Color(nsColor: Settings.shared.labelText)
+    @Published var size = Settings.shared.labelSize
 
     private let onRecording: (Bool) -> Void
     private var monitor: Any?
@@ -56,6 +57,7 @@ final class SettingsModel: ObservableObject {
         lettersError = nil
         background = Color(nsColor: Settings.shared.labelBackground)
         text = Color(nsColor: Settings.shared.labelText)
+        size = Settings.shared.labelSize
     }
 
     /// Registers or unregisters Quickie as a login item. macOS may ask for approval in System Settings
@@ -111,8 +113,19 @@ final class SettingsModel: ObservableObject {
         Settings.shared.labelText = NSColor(text)
     }
 
-    func resetColors() {
-        Settings.shared.resetLabelColors()
+    func applySize() {
+        if size != Settings.shared.labelSize {
+            Settings.shared.labelSize = size
+        }
+    }
+
+    /// A label of the current letters, for the preview.
+    var sampleLabel: String {
+        String((Settings.validLabelCharacters(letters) ?? Settings.defaultLabelCharacters).prefix(2))
+    }
+
+    func resetAppearance() {
+        Settings.shared.resetLabelAppearance()
         reload()
     }
 
@@ -226,16 +239,76 @@ struct SettingsView: View {
                 Text("Label letters")
             }
 
-            Section("Label colors") {
+            Section("Label appearance") {
+                LabelPreview(label: model.sampleLabel, size: model.size,
+                             background: NSColor(model.background), text: NSColor(model.text))
+                    .frame(height: 70)
+                Slider(value: $model.size, in: LabelStyle.sizes, step: 1) {
+                    Text("Size")
+                } minimumValueLabel: {
+                    Text("A").font(.system(size: 9))
+                } maximumValueLabel: {
+                    Text("A").font(.system(size: 15))
+                }
+                .onChange(of: model.size) { model.applySize() }
                 ColorPicker("Background", selection: $model.background, supportsOpacity: false)
                     .onChange(of: model.background) { model.applyColors() }
                 ColorPicker("Text", selection: $model.text, supportsOpacity: false)
                     .onChange(of: model.text) { model.applyColors() }
-                Button("Reset Colors") { model.resetColors() }
+                Button("Reset Appearance") { model.resetAppearance() }
             }
         }
         .formStyle(.grouped)
         .frame(width: 420)
         .fixedSize()
+    }
+}
+
+/// A label as the overlay draws it, below a button it points at.
+struct LabelPreview: NSViewRepresentable {
+    let label: String
+    let size: CGFloat
+    let background: NSColor
+    let text: NSColor
+
+    func makeNSView(context: Context) -> PreviewView { PreviewView() }
+
+    func updateNSView(_ view: PreviewView, context: Context) {
+        if view.style?.size != size {
+            view.style = LabelStyle(size: size)
+        }
+        view.label = label
+        view.background = background
+        view.text = text
+        view.needsDisplay = true
+    }
+
+    final class PreviewView: NSView {
+        var style: LabelStyle?
+        var label = ""
+        var background = NSColor.yellow
+        var text = NSColor.black
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard let style else { return }
+            // A button, and the label below it with its arrow reaching into it, as in the overlay.
+            let button = NSRect(x: bounds.midX - 40, y: bounds.maxY - 30, width: 80, height: 22)
+            let buttonPath = NSBezierPath(roundedRect: button, xRadius: 5, yRadius: 5)
+            NSColor.controlColor.setFill()
+            buttonPath.fill()
+            NSColor.separatorColor.setStroke()
+            buttonPath.stroke()
+            let title = NSAttributedString(string: "Button", attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.controlTextColor,
+            ])
+            let titleSize = title.size()
+            title.draw(at: NSPoint(x: button.midX - titleSize.width / 2, y: button.midY - titleSize.height / 2))
+
+            let width = style.width(of: label)
+            let tip = NSPoint(x: button.midX, y: button.minY + LabelStyle.arrowOverlap)
+            let rect = NSRect(x: button.midX - width / 2, y: tip.y - style.arrowHeight - style.height,
+                              width: width, height: style.height)
+            style.draw(label, in: LabelLayout(rect: rect, tip: tip, pointsUp: true), background: background, textColor: text)
+        }
     }
 }

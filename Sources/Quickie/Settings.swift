@@ -71,9 +71,20 @@ final class Settings {
         set { defaults.set(Self.hex(newValue), forKey: Keys.labelText); changed() }
     }
 
-    func resetLabelColors() {
+    /// The font size of labels, in points, within LabelStyle.sizes.
+    var labelSize: CGFloat {
+        get {
+            guard defaults.object(forKey: Keys.labelSize) != nil else { return LabelStyle.defaultSize }
+            return CGFloat(defaults.double(forKey: Keys.labelSize)).clamped(to: LabelStyle.sizes)
+        }
+        set { defaults.set(Double(newValue.clamped(to: LabelStyle.sizes)), forKey: Keys.labelSize); changed() }
+    }
+
+    /// Resets the labels' colors and size.
+    func resetLabelAppearance() {
         defaults.removeObject(forKey: Keys.labelBackground)
         defaults.removeObject(forKey: Keys.labelText)
+        defaults.removeObject(forKey: Keys.labelSize)
         changed()
     }
 
@@ -111,6 +122,7 @@ final class Settings {
         static let labelCharacters = "labelCharacters"
         static let labelBackground = "labelBackground"
         static let labelText = "labelText"
+        static let labelSize = "labelSize"
     }
 }
 

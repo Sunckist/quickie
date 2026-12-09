@@ -16,15 +16,25 @@ struct LabelLayout {
     }
 }
 
-/// The look of labels at a font size. Everything but the border scales with the size; at 10 points
-/// the padding is 4 by 2.5 points.
+/// The look of labels at a font size, shared by the overlay and the preview in the settings. Everything
+/// but the border scales with the size; at 10 points the padding is 4 by 2.5 points.
 @MainActor
 final class LabelStyle {
     static let defaultSize: CGFloat = 10
+    static let sizes: ClosedRange<CGFloat> = 8...20
     /// How far the arrow reaches into the element, so the label sits close to it.
     static let arrowOverlap: CGFloat = 7
 
-    static let current = LabelStyle(size: defaultSize)
+    /// The style for the size in the settings.
+    static var current: LabelStyle {
+        let size = Settings.shared.labelSize
+        if cached?.size != size {
+            cached = LabelStyle(size: size)
+        }
+        return cached!
+    }
+
+    private static var cached: LabelStyle?
 
     let size: CGFloat
     let font: NSFont
