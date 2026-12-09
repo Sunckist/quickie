@@ -80,6 +80,13 @@ final class Settings {
         set { defaults.set(Double(newValue.clamped(to: LabelStyle.sizes)), forKey: Keys.labelSize); changed() }
     }
 
+    /// Whether the overlay first shows the labels used within the last week, and the others on further
+    /// presses of the hotkey, drawn fainter the longer ago they were used. On by default.
+    var recentLabelsFirst: Bool {
+        get { defaults.object(forKey: Keys.recentLabelsFirst) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.recentLabelsFirst); changed() }
+    }
+
     /// Resets the labels' colors and size.
     func resetLabelAppearance() {
         defaults.removeObject(forKey: Keys.labelBackground)
@@ -123,6 +130,7 @@ final class Settings {
         static let labelBackground = "labelBackground"
         static let labelText = "labelText"
         static let labelSize = "labelSize"
+        static let recentLabelsFirst = "recentLabelsFirst"
     }
 }
 

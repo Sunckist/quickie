@@ -57,10 +57,15 @@ final class OverlayController {
 
     /// `triggeredAt` is the time of the key press, used to log latencies.
     /// Pressed again while the overlay is shown, the hotkey shows less recently used labels too, and
-    /// once all are shown, only the recently used ones again. Escape hides the overlay.
+    /// once all are shown, only the recently used ones again; Escape hides the overlay. With recently
+    /// used labels first turned off, it hides the overlay.
     func onHotKey(triggeredAt: EventTime) {
         if panel.isVisible {
-            panel.overlayView.showNextLevel()
+            if Settings.shared.recentLabelsFirst {
+                panel.overlayView.showNextLevel()
+            } else {
+                hide()
+            }
         } else {
             show(triggeredAt: triggeredAt)
         }
@@ -176,10 +181,12 @@ final class OverlayController {
     /// Labels the result's targets and caches them for the window, relative to a panel at `panelOrigin`.
     private func cacheHints(for result: CollectResult, app: NSRunningApplication, window: (window: AXRef, frame: CGRect)?,
                             geometry: ScreenGeometry, panelOrigin origin: CGPoint) -> [Hint] {
+        // Turned off, every label counts as recent: all are shown at once, none fainter.
+        let recentFirst = Settings.shared.recentLabelsFirst
         let hints = HintBuilder.hints(
             for: result.targets,
             labels: { labelStore.labels(for: $0, app: Self.storeName(app)) },
-            usage: { labelStore.usage(of: $0, app: Self.storeName(app)) },
+            usage: { recentFirst ? labelStore.usage(of: $0, app: Self.storeName(app)) : .recent },
             toView: { geometry.toCocoa($0).offsetBy(dx: -origin.x, dy: -origin.y) }
         )
         if let window {

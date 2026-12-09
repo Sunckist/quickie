@@ -42,6 +42,7 @@ final class SettingsModel: ObservableObject {
     @Published var background = Color(nsColor: Settings.shared.labelBackground)
     @Published var text = Color(nsColor: Settings.shared.labelText)
     @Published var size = Settings.shared.labelSize
+    @Published var recentLabelsFirst = Settings.shared.recentLabelsFirst
 
     private let onRecording: (Bool) -> Void
     private var monitor: Any?
@@ -58,6 +59,7 @@ final class SettingsModel: ObservableObject {
         background = Color(nsColor: Settings.shared.labelBackground)
         text = Color(nsColor: Settings.shared.labelText)
         size = Settings.shared.labelSize
+        recentLabelsFirst = Settings.shared.recentLabelsFirst
     }
 
     /// Registers or unregisters Quickie as a login item. macOS may ask for approval in System Settings
@@ -218,6 +220,16 @@ struct SettingsView: View {
                         Button("Record Shortcut") { model.startRecording() }
                     }
                 }
+            }
+
+            Section {
+                Toggle("Show recently used labels first", isOn: Binding(
+                    get: { model.recentLabelsFirst },
+                    set: { model.recentLabelsFirst = $0; Settings.shared.recentLabelsFirst = $0 }))
+                Text("Press the hotkey again to show older and unused labels too. Labels are fainter the longer ago they were used.")
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Labels")
             }
 
             Section {
