@@ -38,6 +38,9 @@ final class OverlayController {
     /// A label selected before the walk was done, to click when it is.
     private var pendingLabel: String?
     private var pendingClick = ClickKind.left
+    /// Quickie's own window that had the keyboard before the overlay took it, such as the settings,
+    /// to give it back when the overlay closes. Nil when another app is in front.
+    private var previousKeyWindow: NSWindow?
     /// The app the overlay was shown for, whose label table the labels come from.
     private var shownApp: String?
 
@@ -74,9 +77,9 @@ final class OverlayController {
         }
     }
 
+    /// Quickie's own windows, such as its settings, are labeled too, see showOwn.
     func show(triggeredAt: EventTime) {
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return }
         let pid = app.processIdentifier
         let geometry = ScreenGeometry.current()
         let extrasPids = Settings.shared.labelMenuBarExtras ? extrasOwners ?? MenuBarExtras.candidatePids() : []
@@ -85,6 +88,10 @@ final class OverlayController {
         hintsAreFresh = false
         pendingLabel = nil
         shownApp = Self.storeName(app)
+        if pid == ProcessInfo.processInfo.processIdentifier {
+            showOwn(app, geometry: geometry, extrasPids: extrasPids, triggeredAt: triggeredAt)
+            return
+        }
 
         queue.async {
             let focused = AX.focusedWindow(pid: pid)
@@ -113,6 +120,23 @@ final class OverlayController {
         }
     }
 
+    /// Requests to Quickie itself are answered on the thread that sends them, and its windows' views
+    /// may only be read on the main thread, so Quickie's own window is walked there. Its requests
+    /// need no round trip to another app. Other apps' menu bar extras are still asked in parallel.
+    private func showOwn(_ app: NSRunningApplication, geometry: ScreenGeometry, extrasPids: [pid_t],
+                         triggeredAt: EventTime) {
+        let pid = app.processIdentifier
+        let focused = AX.focusedWindow(pid: pid)
+        let screen = focused.flatMap { geometry.screen(containing: $0.frame) } ?? geometry.screens.first
+        present(on: screen, window: focused, triggeredAt: triggeredAt)
+        guard let screenArea = screen?.axFrame else { return }
+        let result = ElementCollector().collect(
+            window: focused?.window, windowArea: focused.map { $0.frame.intersection(screenArea) } ?? .null,
+            pid: pid, screenArea: screenArea, extrasPids: extrasPids
+        )
+        onCollected(result, app: app, window: focused, geometry: geometry, triggeredAt: triggeredAt)
+    }
+
     func hide() {
         session += 1
         pendingLabel = nil
@@ -123,6 +147,11 @@ final class OverlayController {
         guard panel.isVisible else { return }
         panel.orderOut(nil)
         panel.overlayView.setHints([])
+        // Not when the user switched to another app, which is why the panel lost the keyboard.
+        if NSApp.isActive {
+            previousKeyWindow?.makeKeyAndOrderFront(nil)
+        }
+        previousKeyWindow = nil
     }
 
     private func present(on screen: ScreenGeometry.Screen?, window: (window: AXRef, frame: CGRect)?,
@@ -137,6 +166,9 @@ final class OverlayController {
             panel.overlayView.setHints(cached.hints)
         }
 
+        if let key = NSApp.keyWindow, key !== panel {
+            previousKeyWindow = key
+        }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(panel.overlayView)
         panel.displayIfNeeded()

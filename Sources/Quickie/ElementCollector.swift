@@ -79,8 +79,10 @@ final class ElementCollector {
             _ = visit(window.element, clip: windowArea, path: "", siblingCounts: &siblingCounts, depth: 0)
         }
         // The app answers requests one at a time, so the menu bar is not walked in parallel:
-        // that would not finish sooner.
-        collectMenuBar(pid: pid, clip: screenArea)
+        // that would not finish sooner. Quickie has no menu bar of its own on screen.
+        if pid != ProcessInfo.processInfo.processIdentifier {
+            collectMenuBar(pid: pid, clip: screenArea)
+        }
         targets = Self.numberingNamed(targets)
         let extraTargets = extras?.wait() ?? []
 
