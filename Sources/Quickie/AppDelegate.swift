@@ -96,10 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         link[.link] = URL(string: "https://github.com/Sunckist/quickie")!
         credits.append(NSAttributedString(string: "github.com/Sunckist/quickie", attributes: link))
 
-        // Quickie has no Dock icon, so it must be activated for the panel to come to the front.
         // The panel shows the version and build number from Info.plist.
-        NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        AppActivation.show { NSApp.orderFrontStandardAboutPanel(options: [.credits: credits]) }
     }
 
     @objc private func showSettings() {

@@ -15,6 +15,7 @@ final class SettingsWindowController {
         model = SettingsModel(onRecording: onRecording)
     }
 
+    /// Shows the window with the keyboard focus, see AppActivation.
     func show() {
         if window == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
@@ -25,9 +26,7 @@ final class SettingsWindowController {
             self.window = window
         }
         model.reload()
-        // Quickie has no Dock icon, so it must be activated for its window to come to the front.
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        AppActivation.show { [weak self] in self?.window?.makeKeyAndOrderFront(nil) }
     }
 }
 
