@@ -35,6 +35,8 @@ final class OverlayController {
     /// A label selected before the walk was done, to click when it is.
     private var pendingLabel: String?
     private var pendingClick = ClickKind.left
+    /// The app the overlay was shown for, whose label table the labels come from.
+    private var shownApp: String?
 
     private var settingsObserver: NSObjectProtocol?
 
@@ -71,6 +73,7 @@ final class OverlayController {
         let session = session
         hintsAreFresh = false
         pendingLabel = nil
+        shownApp = Self.storeName(app)
 
         queue.async {
             let focused = AX.focusedWindow(pid: pid)
@@ -174,6 +177,7 @@ final class OverlayController {
         let hints = HintBuilder.hints(
             for: result.targets,
             labels: { labelStore.labels(for: $0, app: Self.storeName(app)) },
+            usage: { labelStore.usage(of: $0, app: Self.storeName(app)) },
             toView: { geometry.toCocoa($0).offsetBy(dx: -origin.x, dy: -origin.y) }
         )
         if let window {
@@ -224,6 +228,9 @@ final class OverlayController {
     }
 
     private func click(_ hint: Hint, _ kind: ClickKind) {
+        if let shownApp {
+            labelStore.markUsed(hint.label, app: shownApp)
+        }
         let frame = hint.target.frame
         Clicker.click(kind, at: CGPoint(x: frame.midX, y: frame.midY))
     }

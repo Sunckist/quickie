@@ -40,6 +40,7 @@ struct LabelAlphabet: Equatable {
 struct Hint {
     let target: HintTarget
     let label: String
+    var usage: LabelUsage = .recent
     /// The visible part of the target in the overlay view's coordinates.
     let viewFrame: CGRect
     /// The target's text frame (see HintTarget.textFrame) in the overlay view's coordinates.
@@ -47,12 +48,14 @@ struct Hint {
 }
 
 enum HintBuilder {
-    /// Labels the targets with `labels`, which returns one label per key (see LabelStore).
+    /// Labels the targets with `labels`, which returns one label per key (see LabelStore), and gives
+    /// each label its `usage`.
     /// Targets with the same frame, such as a link and the button inside it, get one label.
     /// They are passed in reading order, so an app's first labels run top to bottom and left to right.
     /// Targets the labels run out for are left out.
     static func hints(
-        for targets: [HintTarget], labels: ([String]) -> [String?], toView: (CGRect) -> CGRect
+        for targets: [HintTarget], labels: ([String]) -> [String?], usage: (String) -> LabelUsage = { _ in .recent },
+        toView: (CGRect) -> CGRect
     ) -> [Hint] {
         var seenFrames = Set<FrameKey>()
         let unique = targets.filter { seenFrames.insert(FrameKey($0.frame)).inserted }
@@ -63,7 +66,8 @@ enum HintBuilder {
         let assigned = labels(ordered.map(\.key))
         return zip(ordered, assigned).compactMap { target, label in
             label.map {
-                Hint(target: target, label: $0, viewFrame: toView(target.frame), viewTextFrame: target.textFrame.map(toView))
+                Hint(target: target, label: $0, usage: usage($0), viewFrame: toView(target.frame),
+                     viewTextFrame: target.textFrame.map(toView))
             }
         }
     }

@@ -4,12 +4,16 @@ import Foundation
 ///
 /// Each app has its own table from label to element key, so it holds at most one entry per label.
 /// When every label is taken, a new element gets the label whose element was seen longest ago.
+/// Each entry also holds when its label was last used, which the overlay shows (see LabelUsage).
 /// Tables are kept in memory and saved to Application Support/Quickie/labels/<bundle id>.json.
 @MainActor
 final class LabelStore {
     private struct Entry: Codable {
         var key: String
         var lastSeen: Date
+        /// When the label was last selected for this key; nil if never. Optional, so tables saved
+        /// before it was kept still read.
+        var lastUsed: Date?
     }
 
     private let directory: URL?
@@ -56,11 +60,27 @@ final class LabelStore {
         let now = Date()
         for (index, key) in keys.enumerated() {
             guard let label = result[index] else { continue }
-            table[label] = Entry(key: key, lastSeen: now)
+            // A label given to another element starts unused.
+            let lastUsed = table[label].flatMap { $0.key == key ? $0.lastUsed : nil }
+            table[label] = Entry(key: key, lastSeen: now, lastUsed: lastUsed)
         }
         tables[app] = table
         save(table, app: app)
         return result
+    }
+
+    /// Records that `label` was selected in `app`.
+    func markUsed(_ label: String, app: String, at date: Date = Date()) {
+        var table = table(for: app)
+        guard table[label] != nil else { return }
+        table[label]?.lastUsed = date
+        tables[app] = table
+        save(table, app: app)
+    }
+
+    /// How recently `label` was used in `app`, as of `now`.
+    func usage(of label: String, app: String, now: Date = Date()) -> LabelUsage {
+        LabelUsage(lastUsed: table(for: app)[label]?.lastUsed, now: now)
     }
 
     private func table(for app: String) -> [String: Entry] {
@@ -100,5 +120,24 @@ final class LabelStore {
     private func fileURL(for app: String) -> URL? {
         let name = app.replacingOccurrences(of: "/", with: "_")
         return directory?.appendingPathComponent("\(name).json")
+    }
+}
+
+/// How recently a label was used; the overlay draws labels fainter the longer ago.
+enum LabelUsage: Equatable {
+    /// Used within the last week.
+    case recent
+    /// Used, but not within the last week.
+    case stale
+    case never
+
+    static let staleAfter: TimeInterval = 7 * 24 * 60 * 60
+
+    init(lastUsed: Date?, now: Date) {
+        guard let lastUsed else {
+            self = .never
+            return
+        }
+        self = now.timeIntervalSince(lastUsed) > Self.staleAfter ? .stale : .recent
     }
 }

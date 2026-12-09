@@ -96,6 +96,41 @@ func labelStoreTests() {
         expectEqual(store.labels(for: ["a", "b"], app: "app", alphabet: alphabet), ["AA", "AS"])
     }
 
+    test("labels start unused, and are recent once used") {
+        let store = LabelStore(directory: nil)
+        let label = store.labels(for: ["a"], app: "app", alphabet: alphabet)[0]!
+        expectEqual(store.usage(of: label, app: "app"), .never)
+        store.markUsed(label, app: "app")
+        expectEqual(store.usage(of: label, app: "app"), .recent)
+    }
+
+    test("a label used over a week ago is stale") {
+        let store = LabelStore(directory: nil)
+        let label = store.labels(for: ["a"], app: "app", alphabet: alphabet)[0]!
+        store.markUsed(label, app: "app", at: Date(timeIntervalSinceNow: -8 * 24 * 60 * 60))
+        expectEqual(store.usage(of: label, app: "app"), .stale)
+    }
+
+    test("a label given to another element starts unused") {
+        let store = LabelStore(directory: nil)
+        let keys = (0..<9).map { "k\($0)" }
+        let first = store.labels(for: keys, app: "app", alphabet: alphabet)
+        store.markUsed(first[0]!, app: "app")
+        Thread.sleep(forTimeInterval: 0.01)
+        _ = store.labels(for: Array(keys.dropFirst()), app: "app", alphabet: alphabet)
+        let label = store.labels(for: ["new"], app: "app", alphabet: alphabet)[0]!
+        expectEqual(label, first[0]!)
+        expectEqual(store.usage(of: label, app: "app"), .never)
+    }
+
+    test("a label seen again keeps its use") {
+        let store = LabelStore(directory: nil)
+        let label = store.labels(for: ["a"], app: "app", alphabet: alphabet)[0]!
+        store.markUsed(label, app: "app")
+        _ = store.labels(for: ["a"], app: "app", alphabet: alphabet)
+        expectEqual(store.usage(of: label, app: "app"), .recent)
+    }
+
     test("tables are saved and read back") {
         // Under build/ rather than the system's temporary folder, which a sandbox may not let us write.
         let directory = URL(fileURLWithPath: "build/test-labels-\(UUID().uuidString)", isDirectory: true)
@@ -188,3 +223,4 @@ func keyNumberingTests() {
         expectEqual(numbered.map(\.key), ["/AXWindow/AXButton=[0]"])
     }
 }
+

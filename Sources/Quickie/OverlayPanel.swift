@@ -51,6 +51,9 @@ final class OverlayView: NSView {
     /// Extra space between letters, in points.
     private static let kern: CGFloat = 0.6
     private static let border = NSColor.black.withAlphaComponent(0.4)
+    /// Labels not used for a week are drawn at this opacity, and labels never used at `neverUsedOpacity`.
+    private static let staleOpacity: CGFloat = 0.7
+    private static let neverUsedOpacity: CGFloat = 0.45
     /// Typed letters are drawn in the text color at this opacity.
     private static let typedOpacity: CGFloat = 0.35
     private static let padding = NSSize(width: 4, height: 2.5)
@@ -113,8 +116,15 @@ final class OverlayView: NSView {
         }
         let background = Settings.shared.labelBackground
         let textColor = Settings.shared.labelText
+        let context = NSGraphicsContext.current?.cgContext
         for (hint, layout) in zip(hints, layouts) where hint.label.hasPrefix(typed) {
             guard layout.bounds.intersects(dirtyRect) else { continue }
+            context?.saveGState()
+            defer { context?.restoreGState() }
+            // A transparency layer fades the label as a whole, so the border does not show through it.
+            context?.setAlpha(Self.opacity(hint.usage))
+            context?.beginTransparencyLayer(auxiliaryInfo: nil)
+            defer { context?.endTransparencyLayer() }
 
             let path = Self.bubble(layout)
             background.setFill()
@@ -130,6 +140,14 @@ final class OverlayView: NSView {
             let baseline = layout.rect.midY - Self.font.capHeight / 2
             let x = layout.rect.midX - Self.textWidth(text) / 2
             text.draw(at: NSPoint(x: x, y: baseline + Self.font.descender))
+        }
+    }
+
+    private static func opacity(_ usage: LabelUsage) -> CGFloat {
+        switch usage {
+        case .recent: 1
+        case .stale: staleOpacity
+        case .never: neverUsedOpacity
         }
     }
 
