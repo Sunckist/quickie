@@ -248,16 +248,20 @@ final class OverlayController {
         let ownExtras = Settings.shared.labelMenuBarExtras ? MenuBarExtras.ownExtras() : []
         let alphabet = LabelAlphabet.current
         let ownLabel = alphabet.isValid(Self.ownLabel) ? Self.ownLabel : nil
+        // The extras belong to no app and are seldom what is looked for first: with recently used labels
+        // first, they are shown only with all labels, as never used.
+        let extrasUsage: (String) -> LabelUsage = { _ in recentFirst ? .never : .recent }
         let own = HintBuilder.hints(
-            for: ownLabel == nil ? [] : ownExtras, labels: { $0.map { _ in ownLabel } }, toView: toView
+            for: ownLabel == nil ? [] : ownExtras, labels: { $0.map { _ in ownLabel } }, usage: extrasUsage,
+            toView: toView
         )
-        // The extras belong to no app, so they are shown with the recently used labels, at full strength.
         let extras = own + HintBuilder.hints(
             for: result.extras + (ownLabel == nil ? ownExtras : []),
             labels: {
                 labelStore.labels(for: $0, app: Self.extrasStore, alphabet: alphabet, excluding: Set(own.map(\.label)),
                                   fromEnd: true)
             },
+            usage: extrasUsage,
             toView: toView
         )
         let taken = Set(extras.map(\.label))
@@ -315,7 +319,7 @@ final class OverlayController {
     }
 
     private func click(_ hint: Hint, _ kind: ClickKind) {
-        // The menu bar extras are always shown with the recently used labels.
+        // The menu bar extras' use is not kept, see cacheHints.
         if !hint.target.key.hasPrefix(MenuBarExtras.keyPrefix), let shownApp {
             labelStore.markUsed(hint.label, app: shownApp)
         }
