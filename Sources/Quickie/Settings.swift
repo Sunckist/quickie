@@ -81,10 +81,17 @@ final class Settings {
     }
 
     /// Whether the overlay first shows the labels used within the last week, and the others on further
-    /// presses of the hotkey, drawn fainter the longer ago they were used. On by default.
+    /// presses of the hotkey. On by default.
     var recentLabelsFirst: Bool {
         get { defaults.object(forKey: Keys.recentLabelsFirst) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Keys.recentLabelsFirst); changed() }
+    }
+
+    /// Whether labels are drawn fainter the longer ago they were used, when recently used labels are
+    /// shown first. On by default.
+    var fadeOlderLabels: Bool {
+        get { defaults.object(forKey: Keys.fadeOlderLabels) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.fadeOlderLabels); changed() }
     }
 
     /// Whether the menu bar extras, the status icons on the right of the menu bar, get labels too.
@@ -138,6 +145,7 @@ final class Settings {
         static let labelSize = "labelSize"
         static let recentLabelsFirst = "recentLabelsFirst"
         static let labelMenuBarExtras = "labelMenuBarExtras"
+        static let fadeOlderLabels = "fadeOlderLabels"
     }
 }
 

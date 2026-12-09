@@ -43,6 +43,7 @@ final class SettingsModel: ObservableObject {
     @Published var size = Settings.shared.labelSize
     @Published var recentLabelsFirst = Settings.shared.recentLabelsFirst
     @Published var labelMenuBarExtras = Settings.shared.labelMenuBarExtras
+    @Published var fadeOlderLabels = Settings.shared.fadeOlderLabels
 
     private let onRecording: (Bool) -> Void
     private var monitor: Any?
@@ -61,6 +62,7 @@ final class SettingsModel: ObservableObject {
         size = Settings.shared.labelSize
         recentLabelsFirst = Settings.shared.recentLabelsFirst
         labelMenuBarExtras = Settings.shared.labelMenuBarExtras
+        fadeOlderLabels = Settings.shared.fadeOlderLabels
     }
 
     /// Registers or unregisters Quickie as a login item. macOS may ask for approval in System Settings
@@ -227,8 +229,16 @@ struct SettingsView: View {
                 Toggle("Show recently used labels first", isOn: Binding(
                     get: { model.recentLabelsFirst },
                     set: { model.recentLabelsFirst = $0; Settings.shared.recentLabelsFirst = $0 }))
-                Text("Press the hotkey again to show older and unused labels too. Labels are fainter the longer ago they were used.")
+                Text("Press the hotkey again to show older and unused labels too.")
                     .foregroundStyle(.secondary)
+                Toggle("Fade older labels", isOn: Binding(
+                    get: { model.fadeOlderLabels },
+                    set: { model.fadeOlderLabels = $0; Settings.shared.fadeOlderLabels = $0 }))
+                    .disabled(!model.recentLabelsFirst)
+                    .padding(.leading, 20)
+                Text("Labels are fainter the longer ago they were used.")
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 20)
                 Toggle("Label menu bar extras", isOn: Binding(
                     get: { model.labelMenuBarExtras },
                     set: { model.labelMenuBarExtras = $0; Settings.shared.labelMenuBarExtras = $0 }))

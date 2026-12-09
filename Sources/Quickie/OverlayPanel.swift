@@ -150,7 +150,7 @@ final class OverlayView: NSView {
             context?.saveGState()
             defer { context?.restoreGState() }
             // A transparency layer fades the label as a whole, so the border does not show through it.
-            context?.setAlpha(Self.opacity(hint.usage))
+            context?.setAlpha(Settings.shared.fadeOlderLabels ? Self.opacity(hint.usage) : 1)
             context?.beginTransparencyLayer(auxiliaryInfo: nil)
             defer { context?.endTransparencyLayer() }
 
