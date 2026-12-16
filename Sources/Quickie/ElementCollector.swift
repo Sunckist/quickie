@@ -399,8 +399,17 @@ final class ElementCollector {
             "AXVisibleOnly": true,
         ]
         requests += 1
-        guard let elements = AX.parameterizedAttribute(webArea, "AXUIElementsForSearchPredicate", query as CFDictionary)
-                as? [AXUIElement] else { return nil }
+        let start = ContinuousClock.now
+        var value: CFTypeRef?
+        let error = AXUIElementCopyParameterizedAttributeValue(
+            webArea, "AXUIElementsForSearchPredicate" as CFString, query as CFDictionary, &value
+        )
+        let elapsed = ContinuousClock.now - start
+        guard let elements = value as? [AXUIElement] else {
+            Log.perf.notice("web area search failed after \(elapsed, privacy: .public): AXError \(error.rawValue)")
+            return nil
+        }
+        Log.perf.info("web area search: \(elements.count) elements in \(elapsed, privacy: .public)")
 
         var found = 0
         var counts: [String: Int] = [:]
